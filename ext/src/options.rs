@@ -37,6 +37,13 @@ impl<'a> Opts<'a> {
             .transpose()
     }
 
+    /// 0 is allowed: an empty first batch.
+    pub fn batch_size(&self) -> PhpResult<Option<u32>> {
+        self.unsigned("batchSize")?
+            .map(|n| u32::try_from(n).map_err(|_| wrong("batchSize", "a 32-bit integer")))
+            .transpose()
+    }
+
     pub fn millis(&self, key: &str) -> PhpResult<Option<Duration>> {
         Ok(self.unsigned(key)?.map(Duration::from_millis))
     }

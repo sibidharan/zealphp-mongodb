@@ -3,18 +3,18 @@
 ## [0.3.7] - 2026-12-25
 
 ### Fixed
-- **Operation options are no longer dropped** (#7, #15). Every option below was accepted and then ignored, so a call returned a wrong answer instead of an error. `findOneAndUpdate()` / `findOneAndReplace()` / `findOneAndDelete()` with a `sort` took whichever document came first, so a queue could hand out the wrong item. Now forwarded:
+- **Operation options are no longer dropped** (#7, #15, #47, #49). Every option below was accepted and then ignored, so a call returned a wrong answer instead of an error. `findOneAndUpdate()` / `findOneAndReplace()` / `findOneAndDelete()` with a `sort` took whichever document came first, so a queue could hand out the wrong item. Now forwarded:
 
   | Operation | Options |
   |---|---|
-  | `find`, `findOne` | `collation`, `hint`, `maxTimeMS`, `let`, `comment`, `min`, `max`; `allowDiskUse` on `find`; `skip` on `findOne` |
+  | `find`, `findOne` | `collation`, `hint`, `maxTimeMS`, `let`, `comment`, `min`, `max`, `returnKey`, `showRecordId`, `allowPartialResults`; `allowDiskUse`, `batchSize`, `noCursorTimeout` on `find`; `skip` on `findOne` |
   | `findOneAndUpdate` | `sort`, `arrayFilters`, `collation`, `hint`, `maxTimeMS`, `let`, `comment` |
   | `findOneAndReplace`, `findOneAndDelete` | `sort`, `projection`, `collation`, `hint`, `maxTimeMS`, `let`, `comment` |
   | `updateOne`, `updateMany` | `arrayFilters`, `collation`, `hint`, `let`, `comment` |
   | `replaceOne`, `deleteOne`, `deleteMany` | `collation`, `hint`, `let`, `comment` |
   | `countDocuments` | `limit`, `skip`, `collation`, `hint`, `maxTimeMS`, `comment` |
   | `distinct` | `collation`, `maxTimeMS`, `comment` |
-  | `aggregate` | `allowDiskUse`, `bypassDocumentValidation`, `collation`, `hint`, `maxTimeMS`, `let`, `comment` |
+  | `aggregate` | `allowDiskUse`, `batchSize`, `bypassDocumentValidation`, `collation`, `hint`, `maxTimeMS`, `let`, `comment` |
 
 - A newly forwarded option with a value of the wrong type is an error that names it. `null` means "not given".
 

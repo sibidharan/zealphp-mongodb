@@ -71,6 +71,11 @@ fn parse_find_options(opts: Option<&Zval>) -> PhpResult<mongodb::options::FindOp
     fo.hint = o.hint()?;
     fo.max_time = o.millis("maxTimeMS")?;
     fo.allow_disk_use = o.flag("allowDiskUse")?;
+    fo.batch_size = o.batch_size()?;
+    fo.no_cursor_timeout = o.flag("noCursorTimeout")?;
+    fo.allow_partial_results = o.flag("allowPartialResults")?;
+    fo.return_key = o.flag("returnKey")?;
+    fo.show_record_id = o.flag("showRecordId")?;
     fo.let_vars = o.document("let")?;
     fo.comment = o.comment()?;
     fo.min = o.document("min")?;
@@ -86,6 +91,9 @@ fn parse_find_one_options(opts: Option<&Zval>) -> PhpResult<mongodb::options::Fi
     }
     let o = Opts::new(opts);
     fo.skip = o.unsigned("skip")?;
+    fo.allow_partial_results = o.flag("allowPartialResults")?;
+    fo.return_key = o.flag("returnKey")?;
+    fo.show_record_id = o.flag("showRecordId")?;
     fo.collation = o.collation()?;
     fo.hint = o.hint()?;
     fo.max_time = o.millis("maxTimeMS")?;
@@ -159,6 +167,7 @@ fn parse_aggregate_options(opts: Option<&Zval>) -> PhpResult<mongodb::options::A
     let mut a = mongodb::options::AggregateOptions::default();
     let o = Opts::new(opts);
     a.allow_disk_use = o.flag("allowDiskUse")?;
+    a.batch_size = o.batch_size()?;
     a.bypass_document_validation = o.flag("bypassDocumentValidation")?;
     a.collation = o.collation()?;
     a.hint = o.hint()?;

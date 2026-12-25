@@ -161,6 +161,27 @@ class OperationOptionsTest extends TestCase
         $this->ids($this->col->find([], ['hint' => 'no_such_index']));
     }
 
+    public function testFindReturnsIndexKeysAndRecordIds(): void
+    {
+        $this->col->createIndex(['at' => 1], ['name' => 'by_at']);
+        $keys = $this->plain(iterator_to_array($this->col->find(['at' => 10], ['hint' => 'by_at', 'returnKey' => true]), false));
+        $this->assertSame([['at' => 10]], $keys);
+
+        $one = $this->plain($this->col->findOne(['_id' => 1], ['showRecordId' => true]));
+        $this->assertArrayHasKey('$recordId', $one);
+
+        $bounded = $this->col->find([], ['hint' => ['at' => 1], 'min' => ['at' => 10], 'max' => ['at' => 30]]);
+        $this->assertSame([3, 1], $this->ids($bounded), 'max is exclusive');
+    }
+
+    public function testASmallBatchSizeStillReturnsEverything(): void
+    {
+        foreach ([0, 1, 2] as $size) {
+            $this->assertSame([1, 2, 3], $this->ids($this->col->find([], ['sort' => ['_id' => 1], 'batchSize' => $size])));
+            $this->assertSame([1, 2, 3], $this->ids($this->col->aggregate([['$sort' => ['_id' => 1]]], ['batchSize' => $size])));
+        }
+    }
+
     public function testMaxTimeStopsASlowQuery(): void
     {
         $docs = [];
