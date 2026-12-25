@@ -55,6 +55,7 @@ final class ParityApi
             'txn_abort' => $this->txn($db->selectCollection('txn'), commit: false),
             'change_stream' => $this->changeStream($db->selectCollection('cs')),
             'gridfs' => $this->gridfs($db),
+            'index_spec' => $this->indexSpec($db),
             default => throw new \InvalidArgumentException("unknown op: $op"),
         };
 
@@ -290,6 +291,38 @@ final class ParityApi
             'metadata_tag' => $fileDoc['metadata']['tag'] ?? null,
             'chunks' => $chunkCount,
             'files_after_delete' => $afterDelete,
+        ];
+    }
+
+    /**
+     * Index-spec parity (cluster C2 / #16, #17): createIndex must forward
+     * partialFilterExpression / hidden, and listIndexes must surface the full
+     * server spec (expireAfterSeconds, partialFilterExpression, hidden) rather
+     * than a stripped key/name/unique/sparse projection.
+     */
+    private function indexSpec(object $db): array
+    {
+        $col = $db->selectCollection('idxspec');
+        try {
+            $col->drop();
+        } catch (\Throwable) {
+            // first run
+        }
+
+        $col->insertOne(['_id' => 1, 'ts' => 0, 'pf' => 0, 'h' => 0]);
+        $col->createIndex(['ts' => 1], ['name' => 'ttl_idx', 'expireAfterSeconds' => 3600]);
+        $col->createIndex(['pf' => 1], ['name' => 'partial_idx', 'partialFilterExpression' => ['pf' => ['$gt' => 5]]]);
+        $col->createIndex(['h' => 1], ['name' => 'hidden_idx', 'hidden' => true]);
+
+        $byName = [];
+        foreach ($col->listIndexes() as $ix) {
+            $byName[$ix['name']] = $ix;
+        }
+
+        return [
+            'ttl_expire' => $byName['ttl_idx']['expireAfterSeconds'] ?? 'MISSING',
+            'partial_present' => isset($byName['partial_idx']['partialFilterExpression']) ? 'present' : 'MISSING',
+            'hidden_flag' => $byName['hidden_idx']['hidden'] ?? 'MISSING',
         ];
     }
 }

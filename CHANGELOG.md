@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.3.6] - 2026-12-25
+
+### Fixed
+- **`createIndex()` / `createIndexes()` no longer drop index options** (#16, #57). Only `name`, `unique`, `sparse`, `background` and `expireAfterSeconds` reached the server; everything else was discarded without an error. The harmful case is a **partial unique index**: without its `partialFilterExpression` it is a plain unique index, so two documents that both lack the field collide with E11000. Now forwarded: `partialFilterExpression`, `collation`, `hidden`, `weights`, `default_language`, `language_override`, `textIndexVersion`, `2dsphereIndexVersion`, `bits`, `min`, `max`, `wildcardProjection`, `storageEngine`. A malformed `collation` is an error.
+- **`listIndexes()` returns the server's own index documents** (#17) instead of `key`/`name`/`unique`/`sparse` only, so `isTtl()`, `getVersion()` and `$index['partialFilterExpression']` are right.
+- **`listIndexes()` on a collection that does not exist returns `[]`**, like the official driver, instead of throwing NamespaceNotFound (code 26).
+
+### Upgrading
+- An index built by an earlier version **stays as it was built**. Compare `listIndexes()` with what your code asks for; drop and recreate the ones whose options were lost. Asking again for the same name with the right options does not repair it: the server reports a conflict and `createIndex()` still returns `"_existing"` (#55).
+- The native extension version now matches the release again (#71): 0.3.4 and 0.3.5 shipped an extension that reported 0.3.3.
+
+
 ## [0.3.5] - 2026-06-10
 
 ### Added

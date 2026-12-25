@@ -140,6 +140,16 @@ pub fn find_one_and_delete(
     coroutine::run_sync(async move { collection.find_one_and_delete(filter).await })
 }
 
+/// PHP integers arrive as i64, floats as f64.
+fn index_number(value: &bson::Bson) -> Option<f64> {
+    match value {
+        bson::Bson::Int32(n) => Some(f64::from(*n)),
+        bson::Bson::Int64(n) => Some(*n as f64),
+        bson::Bson::Double(n) => Some(*n),
+        _ => None,
+    }
+}
+
 pub fn create_index(
     client: &Client,
     db: &str,
@@ -166,6 +176,62 @@ pub fn create_index(
             idx_opts.expire_after = Some(std::time::Duration::from_secs(expire as u64));
         } else if let Ok(expire) = opts.get_i32("expireAfterSeconds") {
             idx_opts.expire_after = Some(std::time::Duration::from_secs(expire as u64));
+        }
+        // Previously dropped index options (#16, #57): without these a partial
+        // index covered the whole collection, a hidden index stayed visible, a
+        // text index lost its weights/default_language, and wildcard/storage
+        // options never reached the server.
+        if let Ok(pfe) = opts.get_document("partialFilterExpression") {
+            idx_opts.partial_filter_expression = Some(pfe.clone());
+        }
+        if let Ok(hidden) = opts.get_bool("hidden") {
+            idx_opts.hidden = Some(hidden);
+        }
+        if let Ok(weights) = opts.get_document("weights") {
+            idx_opts.weights = Some(weights.clone());
+        }
+        if let Ok(lang) = opts.get_str("default_language") {
+            idx_opts.default_language = Some(lang.to_string());
+        }
+        if let Ok(wp) = opts.get_document("wildcardProjection") {
+            idx_opts.wildcard_projection = Some(wp.clone());
+        }
+        if let Ok(se) = opts.get_document("storageEngine") {
+            idx_opts.storage_engine = Some(se.clone());
+        }
+        if let Ok(lang) = opts.get_str("language_override") {
+            idx_opts.language_override = Some(lang.to_string());
+        }
+        // A malformed collation is an error: an index without it would answer
+        // (and enforce uniqueness) under different comparison rules.
+        if let Ok(collation) = opts.get_document("collation") {
+            idx_opts.collation = Some(
+                bson::from_document(collation.clone()).map_err(|e| format!("invalid collation: {e}"))?,
+            );
+        }
+        if let Some(bits) = opts.get("bits").and_then(index_number) {
+            idx_opts.bits = Some(bits as u32);
+        }
+        if let Some(min) = opts.get("min").and_then(index_number) {
+            idx_opts.min = Some(min);
+        }
+        if let Some(max) = opts.get("max").and_then(index_number) {
+            idx_opts.max = Some(max);
+        }
+        if let Some(v) = opts.get("textIndexVersion").and_then(index_number) {
+            idx_opts.text_index_version = Some(match v as u32 {
+                1 => mongodb::options::TextIndexVersion::V1,
+                2 => mongodb::options::TextIndexVersion::V2,
+                3 => mongodb::options::TextIndexVersion::V3,
+                n => mongodb::options::TextIndexVersion::Custom(n),
+            });
+        }
+        if let Some(v) = opts.get("2dsphereIndexVersion").and_then(index_number) {
+            idx_opts.sphere_2d_index_version = Some(match v as u32 {
+                2 => mongodb::options::Sphere2DIndexVersion::V2,
+                3 => mongodb::options::Sphere2DIndexVersion::V3,
+                n => mongodb::options::Sphere2DIndexVersion::Custom(n),
+            });
         }
     }
     let index_model = mongodb::IndexModel::builder().keys(keys).options(idx_opts).build();
@@ -233,21 +299,34 @@ pub fn drop_collection(client: &Client, db: &str, col: &str) -> Result<(), Strin
 }
 
 pub fn list_indexes(client: &Client, db: &str, col: &str) -> Result<Vec<Document>, String> {
-    let collection = client.database(db).collection::<Document>(col);
+    // Return the raw server index specs instead of re-projecting a parsed
+    // IndexModel down to key/name/unique/sparse. Re-projecting dropped
+    // expireAfterSeconds, v, partialFilterExpression, collation, weights,
+    // hidden, etc. (#17). The listIndexes command's cursor.firstBatch already
+    // carries every field the official driver surfaces.
+    let database = client.database(db);
+    let col = col.to_string();
     coroutine::run_sync(async move {
-        use futures::TryStreamExt;
-        let cursor = collection.list_indexes().await.map_err(|e| e.to_string())?;
-        let indexes: Vec<_> = cursor.try_collect().await.map_err(|e: mongodb::error::Error| e.to_string())?;
-        Ok::<Vec<Document>, String>(indexes.into_iter().map(|idx| {
-            let mut doc = Document::new();
-            doc.insert("key", bson::Bson::Document(idx.keys));
-            if let Some(opts) = idx.options {
-                if let Some(name) = opts.name { doc.insert("name", name); }
-                if let Some(unique) = opts.unique { doc.insert("unique", unique); }
-                if let Some(sparse) = opts.sparse { doc.insert("sparse", sparse); }
+        let result = match database.run_command(bson::doc! { "listIndexes": &col }).await {
+            Ok(result) => result,
+            // NamespaceNotFound: a collection nobody wrote to yet has no
+            // indexes; the official driver answers with an empty list too.
+            Err(e) if matches!(*e.kind, mongodb::error::ErrorKind::Command(ref c) if c.code == 26) => {
+                return Ok(Vec::new());
             }
-            doc
-        }).collect())
+            Err(e) => return Err(e),
+        };
+        let indexes = result
+            .get_document("cursor")
+            .ok()
+            .and_then(|c| c.get_array("firstBatch").ok())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|b| b.as_document().cloned())
+                    .collect::<Vec<Document>>()
+            })
+            .unwrap_or_default();
+        Ok::<Vec<Document>, mongodb::error::Error>(indexes)
     })
 }
 

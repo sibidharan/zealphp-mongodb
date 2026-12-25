@@ -26,7 +26,8 @@ jobs:
 
   integration-tests:
     name: "Integration Tests (PHP ${{ matrix.php }}, MongoDB ${{ matrix.mongodb }})"
-    runs-on: ubuntu-latest
+    # Pinned: ext-php-rs 0.13 cannot generate its PHP bindings with the LLVM 21 on newer images.
+    runs-on: ubuntu-24.04
     needs: unit-tests
     strategy:
       fail-fast: false
