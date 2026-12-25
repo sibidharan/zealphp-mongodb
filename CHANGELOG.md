@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.3.7] - 2026-12-25
+
+### Fixed
+- **Operation options are no longer dropped** (#7, #15, #47, #49). Every option below was accepted and then ignored, so a call returned a wrong answer instead of an error. `findOneAndUpdate()` / `findOneAndReplace()` / `findOneAndDelete()` with a `sort` took whichever document came first, so a queue could hand out the wrong item. Now forwarded:
+
+  | Operation | Options |
+  |---|---|
+  | `find`, `findOne` | `collation`, `hint`, `maxTimeMS`, `let`, `comment`, `min`, `max`, `returnKey`, `showRecordId`, `allowPartialResults`; `allowDiskUse`, `batchSize`, `noCursorTimeout` on `find`; `skip` on `findOne` |
+  | `findOneAndUpdate` | `sort`, `arrayFilters`, `collation`, `hint`, `maxTimeMS`, `let`, `comment` |
+  | `findOneAndReplace`, `findOneAndDelete` | `sort`, `projection`, `collation`, `hint`, `maxTimeMS`, `let`, `comment` |
+  | `updateOne`, `updateMany` | `arrayFilters`, `collation`, `hint`, `let`, `comment` |
+  | `replaceOne`, `deleteOne`, `deleteMany` | `collation`, `hint`, `let`, `comment` |
+  | `countDocuments` | `limit`, `skip`, `collation`, `hint`, `maxTimeMS`, `comment` |
+  | `distinct` | `collation`, `maxTimeMS`, `comment` |
+  | `aggregate` | `allowDiskUse`, `batchSize`, `bypassDocumentValidation`, `collation`, `hint`, `maxTimeMS`, `let`, `comment` |
+
+- A newly forwarded option with a value of the wrong type is an error that names it. `null` means "not given".
+
+### Upgrading
+- **Upgrade the extension and the Composer package together.** The PHP library before 0.3.0 throws the options of `insertOne`, `deleteOne`, `deleteMany`, `countDocuments`, `distinct` and `findOneAndDelete` away before the extension sees them; a new extension alone changes nothing for those calls.
+- `maxTimeMS` is enforced now: a query that runs longer than the limit your code gives fails, as it does with the official driver.
+- The raw extension function `zealphp_mongodb_aggregate_cursor_async()` takes no options argument and is unchanged.
+
+
 ## [0.3.6] - 2026-12-25
 
 ### Fixed
