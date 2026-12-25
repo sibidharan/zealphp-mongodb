@@ -9,6 +9,7 @@ use MongoDB\BSON\ObjectId;
 use MongoDB\BSON\Regex;
 use MongoDB\BSON\Type;
 use MongoDB\BSON\UTCDateTime;
+use MongoDB\Driver\Exception\BulkWriteException;
 use MongoDB\Model\BSONArray;
 use MongoDB\Model\BSONDocument;
 use OpenSwoole\Coroutine\System;
@@ -20,10 +21,12 @@ use ZealPHP\MongoDB\BSON\Javascript;
 use ZealPHP\MongoDB\BSON\MaxKey;
 use ZealPHP\MongoDB\BSON\MinKey;
 use ZealPHP\MongoDB\BSON\Timestamp;
+use ZealPHP\MongoDB\Exception\ErrorMapper;
 
 use function array_is_list;
 use function array_map;
 use function array_merge;
+use function array_values;
 use function base64_decode;
 use function base64_encode;
 use function count;
@@ -94,7 +97,7 @@ class Collection
         $filter = self::prepareBSON((array) $filter);
         $opts = self::mapOptions($options);
 
-        $result = zealphp_mongodb_find_one($this->poolId, $this->dbName, $this->colName, $filter, $opts);
+        $result = ErrorMapper::guard(fn () => zealphp_mongodb_find_one($this->poolId, $this->dbName, $this->colName, $filter, $opts));
 
         return is_array($result) ? self::wrapDoc($result) : $result;
     }
@@ -108,7 +111,7 @@ class Collection
             // Session reads (transactions) collect eagerly — the driver-side
             // SessionCursor needs the same session borrowed per batch, so the
             // ext drains it inside one call. Bounded by the txn snapshot.
-            $docs = zealphp_mongodb_find_all($this->poolId, $this->dbName, $this->colName, $filter, $opts);
+            $docs = ErrorMapper::guard(fn () => zealphp_mongodb_find_all($this->poolId, $this->dbName, $this->colName, $filter, $opts));
 
             return new ArrayCursor($docs);
         }
@@ -121,7 +124,7 @@ class Collection
         $document = self::prepareBSON((array) $document);
         $opts = self::mapOptions($options);
 
-        return new InsertOneResult(zealphp_mongodb_insert_one($this->poolId, $this->dbName, $this->colName, $document, $opts));
+        return new InsertOneResult(ErrorMapper::guard(fn () => zealphp_mongodb_insert_one($this->poolId, $this->dbName, $this->colName, $document, $opts)));
     }
 
     public function updateOne(array|object $filter, array|object $update, array $options = []): UpdateResult
@@ -130,7 +133,7 @@ class Collection
         $update = self::prepareBSON((array) $update);
         $opts = self::mapOptions($options);
 
-        return new UpdateResult(zealphp_mongodb_update_one($this->poolId, $this->dbName, $this->colName, $filter, $update, $opts));
+        return new UpdateResult(ErrorMapper::guard(fn () => zealphp_mongodb_update_one($this->poolId, $this->dbName, $this->colName, $filter, $update, $opts)));
     }
 
     public function updateMany(array|object $filter, array|object $update, array $options = []): UpdateResult
@@ -139,7 +142,7 @@ class Collection
         $update = self::prepareBSON((array) $update);
         $opts = self::mapOptions($options);
 
-        return new UpdateResult(zealphp_mongodb_update_many($this->poolId, $this->dbName, $this->colName, $filter, $update, $opts));
+        return new UpdateResult(ErrorMapper::guard(fn () => zealphp_mongodb_update_many($this->poolId, $this->dbName, $this->colName, $filter, $update, $opts)));
     }
 
     public function deleteOne(array|object $filter, array $options = []): DeleteResult
@@ -147,7 +150,7 @@ class Collection
         $filter = self::prepareBSON((array) $filter);
         $opts = self::mapOptions($options);
 
-        return new DeleteResult(zealphp_mongodb_delete_one($this->poolId, $this->dbName, $this->colName, $filter, $opts));
+        return new DeleteResult(ErrorMapper::guard(fn () => zealphp_mongodb_delete_one($this->poolId, $this->dbName, $this->colName, $filter, $opts)));
     }
 
     public function deleteMany(array|object $filter, array $options = []): DeleteResult
@@ -155,7 +158,7 @@ class Collection
         $filter = self::prepareBSON((array) $filter);
         $opts = self::mapOptions($options);
 
-        return new DeleteResult(zealphp_mongodb_delete_many($this->poolId, $this->dbName, $this->colName, $filter, $opts));
+        return new DeleteResult(ErrorMapper::guard(fn () => zealphp_mongodb_delete_many($this->poolId, $this->dbName, $this->colName, $filter, $opts)));
     }
 
     public function replaceOne(array|object $filter, array|object $replacement, array $options = []): UpdateResult
@@ -164,7 +167,7 @@ class Collection
         $replacement = self::prepareBSON((array) $replacement);
         $opts = self::mapOptions($options);
 
-        return new UpdateResult(zealphp_mongodb_replace_one($this->poolId, $this->dbName, $this->colName, $filter, $replacement, $opts));
+        return new UpdateResult(ErrorMapper::guard(fn () => zealphp_mongodb_replace_one($this->poolId, $this->dbName, $this->colName, $filter, $replacement, $opts)));
     }
 
     public function countDocuments(array|object $filter = [], array $options = []): int
@@ -172,7 +175,7 @@ class Collection
         $filter = self::prepareBSON((array) $filter);
         $opts = self::mapOptions($options);
 
-        return zealphp_mongodb_count_documents($this->poolId, $this->dbName, $this->colName, $filter, $opts);
+        return ErrorMapper::guard(fn () => zealphp_mongodb_count_documents($this->poolId, $this->dbName, $this->colName, $filter, $opts));
     }
 
     public function distinct(string $fieldName, array|object $filter = [], array $options = []): array
@@ -180,7 +183,7 @@ class Collection
         $filter = self::prepareBSON((array) $filter);
         $opts = self::mapOptions($options);
 
-        return zealphp_mongodb_distinct($this->poolId, $this->dbName, $this->colName, $fieldName, $filter, $opts);
+        return ErrorMapper::guard(fn () => zealphp_mongodb_distinct($this->poolId, $this->dbName, $this->colName, $fieldName, $filter, $opts));
     }
 
     public function aggregate(array $pipeline, array $options = []): Cursor|ArrayCursor
@@ -189,12 +192,12 @@ class Collection
         $opts = self::mapOptions($options);
 
         if (is_array($opts) && isset($opts['__session'])) {
-            $docs = zealphp_mongodb_aggregate_all($this->poolId, $this->dbName, $this->colName, $pipeline, $opts);
+            $docs = ErrorMapper::guard(fn () => zealphp_mongodb_aggregate_all($this->poolId, $this->dbName, $this->colName, $pipeline, $opts));
 
             return new ArrayCursor($docs);
         }
 
-        $cursorId = zealphp_mongodb_aggregate($this->poolId, $this->dbName, $this->colName, $pipeline, $opts);
+        $cursorId = ErrorMapper::guard(fn () => zealphp_mongodb_aggregate($this->poolId, $this->dbName, $this->colName, $pipeline, $opts));
 
         return new Cursor($cursorId);
     }
@@ -205,7 +208,7 @@ class Collection
         $update = self::prepareBSON((array) $update);
         $opts = self::mapOptions($options);
 
-        $result = zealphp_mongodb_find_one_and_update($this->poolId, $this->dbName, $this->colName, $filter, $update, $opts);
+        $result = ErrorMapper::guard(fn () => zealphp_mongodb_find_one_and_update($this->poolId, $this->dbName, $this->colName, $filter, $update, $opts));
 
         return is_array($result) ? self::wrapDoc($result) : $result;
     }
@@ -215,7 +218,7 @@ class Collection
         $filter = self::prepareBSON((array) $filter);
         $opts = self::mapOptions($options);
 
-        $result = zealphp_mongodb_find_one_and_delete($this->poolId, $this->dbName, $this->colName, $filter, $opts);
+        $result = ErrorMapper::guard(fn () => zealphp_mongodb_find_one_and_delete($this->poolId, $this->dbName, $this->colName, $filter, $opts));
 
         return is_array($result) ? self::wrapDoc($result) : $result;
     }
@@ -226,7 +229,7 @@ class Collection
         $replacement = self::prepareBSON((array) $replacement);
         $opts = self::mapOptions($options);
 
-        $result = zealphp_mongodb_find_one_and_replace($this->poolId, $this->dbName, $this->colName, $filter, $replacement, $opts);
+        $result = ErrorMapper::guard(fn () => zealphp_mongodb_find_one_and_replace($this->poolId, $this->dbName, $this->colName, $filter, $replacement, $opts));
 
         return is_array($result) ? self::wrapDoc($result) : $result;
     }
@@ -236,7 +239,7 @@ class Collection
         $key = self::prepareBSON((array) $key);
         $opts = $options ?: null; // index options — no session threading
 
-        return zealphp_mongodb_create_index($this->poolId, $this->dbName, $this->colName, $key, $opts);
+        return ErrorMapper::guard(fn () => zealphp_mongodb_create_index($this->poolId, $this->dbName, $this->colName, $key, $opts));
     }
 
     public function insertMany(array $documents, array $options = []): InsertManyResult
@@ -244,58 +247,92 @@ class Collection
         $docs = array_map(static fn ($d) => self::prepareBSON((array) $d), $documents);
         $opts = self::mapOptions($options);
 
-        return new InsertManyResult(zealphp_mongodb_insert_many($this->poolId, $this->dbName, $this->colName, $docs, $opts));
+        return new InsertManyResult(ErrorMapper::guard(fn () => zealphp_mongodb_insert_many($this->poolId, $this->dbName, $this->colName, $docs, $opts)));
     }
 
     public function estimatedDocumentCount(array $options = []): int
     {
-        return zealphp_mongodb_estimated_document_count($this->poolId, $this->dbName, $this->colName);
+        return ErrorMapper::guard(fn () => zealphp_mongodb_estimated_document_count($this->poolId, $this->dbName, $this->colName));
     }
 
+    /** Runs the operations one by one; with `ordered: false` a failed one does not stop the rest. */
     public function bulkWrite(array $operations, array $options = []): BulkWriteResult
     {
-        $results = ['inserted_count' => 0, 'matched_count' => 0, 'modified_count' => 0, 'deleted_count' => 0, 'upserted_count' => 0, 'acknowledged' => true];
-        foreach ($operations as $op) {
-            foreach ($op as $type => $args) {
-                match ($type) {
-                    'insertOne' => (function () use (&$results, $args) {
-                        $this->insertOne($args[0] ?? $args);
-                        $results['inserted_count']++;
-                    })(),
-                    'updateOne' => (function () use (&$results, $args) {
-                        $r = $this->updateOne($args[0], $args[1], $args[2] ?? []);
-                        $results['matched_count'] += $r->getMatchedCount();
-                        $results['modified_count'] += $r->getModifiedCount();
-                    })(),
-                    'updateMany' => (function () use (&$results, $args) {
-                        $r = $this->updateMany($args[0], $args[1], $args[2] ?? []);
-                        $results['matched_count'] += $r->getMatchedCount();
-                        $results['modified_count'] += $r->getModifiedCount();
-                    })(),
-                    'deleteOne' => (function () use (&$results, $args) {
-                        $r = $this->deleteOne($args[0], $args[1] ?? []);
-                        $results['deleted_count'] += $r->getDeletedCount();
-                    })(),
-                    'deleteMany' => (function () use (&$results, $args) {
-                        $r = $this->deleteMany($args[0], $args[1] ?? []);
-                        $results['deleted_count'] += $r->getDeletedCount();
-                    })(),
-                    'replaceOne' => (function () use (&$results, $args) {
-                        $r = $this->replaceOne($args[0], $args[1], $args[2] ?? []);
-                        $results['matched_count'] += $r->getMatchedCount();
-                        $results['modified_count'] += $r->getModifiedCount();
-                    })(),
-                    default => null,
-                };
+        $done = [
+            'inserted_count' => 0,
+            'matched_count' => 0,
+            'modified_count' => 0,
+            'deleted_count' => 0,
+            'upserted_count' => 0,
+            'inserted_ids' => [],
+            'upserted_ids' => [],
+            'acknowledged' => true,
+        ];
+        $first = null;
+        $errors = [];
+
+        foreach (array_values($operations) as $index => $operation) {
+            try {
+                foreach ($operation as $type => $args) {
+                    $this->bulkOperation($done, $index, $type, $args);
+                }
+            } catch (BulkWriteException $e) {
+                $first ??= $e;
+                $errors[] = new WriteError($index, $e->getMessage(), $e->getCode());
+                if ($options['ordered'] ?? true) {
+                    break;
+                }
             }
         }
 
-        return new BulkWriteResult($results);
+        if ($first === null) {
+            return new BulkWriteResult($done);
+        }
+
+        throw ErrorMapper::bulkWrite($first->getMessage(), $first->getCode(), $first, new WriteResult(
+            $done['inserted_count'],
+            $done['matched_count'],
+            $done['modified_count'],
+            $done['deleted_count'],
+            $done['upserted_count'],
+            null,
+            $errors,
+            $done['upserted_ids'],
+        ));
+    }
+
+    /** @param array<string, mixed> $done */
+    private function bulkOperation(array &$done, int $index, string $type, array $args): void
+    {
+        switch ($type) {
+            case 'insertOne':
+                $done['inserted_ids'][$index] = $this->insertOne($args[0] ?? $args)->getInsertedId();
+                $done['inserted_count']++;
+
+                return;
+
+            case 'updateOne':
+            case 'updateMany':
+            case 'replaceOne':
+                $r = $this->$type($args[0], $args[1], $args[2] ?? []);
+                $done['matched_count'] += $r->getMatchedCount();
+                $done['modified_count'] += $r->getModifiedCount();
+                if ($r->getUpsertedCount() > 0) {
+                    $done['upserted_count'] += $r->getUpsertedCount();
+                    $done['upserted_ids'][$index] = $r->getUpsertedId();
+                }
+
+                return;
+
+            case 'deleteOne':
+            case 'deleteMany':
+                $done['deleted_count'] += $this->$type($args[0], $args[1] ?? [])->getDeletedCount();
+        }
     }
 
     public function drop(array $options = []): array
     {
-        zealphp_mongodb_drop_collection($this->poolId, $this->dbName, $this->colName);
+        ErrorMapper::guard(fn () => zealphp_mongodb_drop_collection($this->poolId, $this->dbName, $this->colName));
 
         return ['ok' => 1];
     }
@@ -303,7 +340,7 @@ class Collection
     public function rename(string $toCollectionName, string|null $toDatabaseName = null, array $options = []): array
     {
         $cmd = ['renameCollection' => $this->dbName . '.' . $this->colName, 'to' => ($toDatabaseName ?? $this->dbName) . '.' . $toCollectionName];
-        zealphp_mongodb_run_command($this->poolId, 'admin', $cmd);
+        ErrorMapper::guard(fn () => zealphp_mongodb_run_command($this->poolId, 'admin', $cmd));
         $this->colName = $toCollectionName;
         if ($toDatabaseName) {
             $this->dbName = $toDatabaseName;
@@ -314,21 +351,21 @@ class Collection
 
     public function listIndexes(array $options = []): array
     {
-        $raw = zealphp_mongodb_list_indexes($this->poolId, $this->dbName, $this->colName);
+        $raw = ErrorMapper::guard(fn () => zealphp_mongodb_list_indexes($this->poolId, $this->dbName, $this->colName));
 
         return array_map(static fn ($idx) => new IndexInfo(is_array($idx) ? $idx : (array) $idx), $raw);
     }
 
     public function dropIndex(string $indexName, array $options = []): array
     {
-        zealphp_mongodb_drop_index($this->poolId, $this->dbName, $this->colName, $indexName);
+        ErrorMapper::guard(fn () => zealphp_mongodb_drop_index($this->poolId, $this->dbName, $this->colName, $indexName));
 
         return ['ok' => 1];
     }
 
     public function dropIndexes(array $options = []): array
     {
-        zealphp_mongodb_drop_indexes($this->poolId, $this->dbName, $this->colName);
+        ErrorMapper::guard(fn () => zealphp_mongodb_drop_indexes($this->poolId, $this->dbName, $this->colName));
 
         return ['ok' => 1];
     }

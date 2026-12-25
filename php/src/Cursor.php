@@ -6,6 +6,8 @@ namespace ZealPHP\MongoDB;
 
 use Iterator;
 use MongoDB\Model\BSONDocument;
+use Throwable;
+use ZealPHP\MongoDB\Exception\ErrorMapper;
 
 use function array_map;
 use function function_exists;
@@ -46,7 +48,7 @@ class Cursor implements Iterator
         }
 
         $q              = $this->deferredQuery;
-        $this->cursorId = zealphp_mongodb_find($q['poolId'], $q['db'], $q['col'], $q['filter'], $q['opts']);
+        $this->cursorId = ErrorMapper::guard(static fn () => zealphp_mongodb_find($q['poolId'], $q['db'], $q['col'], $q['filter'], $q['opts']));
     }
 
     public function current(): BSONDocument|Document|array|null
@@ -77,7 +79,12 @@ class Cursor implements Iterator
     public function next(): void
     {
         $this->ensureCursor();
-        $raw = zealphp_mongodb_cursor_next($this->cursorId) ?? null;
+        try {
+            $raw = zealphp_mongodb_cursor_next($this->cursorId) ?? null;
+        } catch (Throwable $e) {
+            throw ErrorMapper::map($e);
+        }
+
         $this->current = is_array($raw) ? Collection::wrapDoc($raw) : $raw;
         $this->key++;
     }
@@ -94,7 +101,7 @@ class Cursor implements Iterator
 
             $opts = $q['opts'] ?? [];
 
-            $raw = zealphp_mongodb_find_all($q['poolId'], $q['db'], $q['col'], $q['filter'], $opts) ?: [];
+            $raw = ErrorMapper::guard(static fn () => zealphp_mongodb_find_all($q['poolId'], $q['db'], $q['col'], $q['filter'], $opts)) ?: [];
 
             return array_map(
                 static fn ($doc) => is_array($doc) ? Collection::wrapDoc($doc) : $doc,
@@ -110,7 +117,7 @@ class Cursor implements Iterator
         }
 
         if (function_exists('zealphp_mongodb_cursor_to_array')) {
-            $bulk = zealphp_mongodb_cursor_to_array($this->cursorId);
+            $bulk = ErrorMapper::guard(fn () => zealphp_mongodb_cursor_to_array($this->cursorId));
             if (is_array($bulk)) {
                 foreach ($bulk as $raw) {
                     $results[] = is_array($raw) ? Collection::wrapDoc($raw) : $raw;

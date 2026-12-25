@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace ZealPHP\MongoDB;
 
 use Stringable;
+use ZealPHP\MongoDB\Exception\ErrorMapper;
 
 use function zealphp_mongodb_close;
 use function zealphp_mongodb_connect;
@@ -47,7 +48,7 @@ class Client implements Stringable
 
     public function listDatabases(array $options = []): array
     {
-        $names = zealphp_mongodb_list_databases($this->poolId);
+        $names = ErrorMapper::guard(fn () => zealphp_mongodb_list_databases($this->poolId));
         $result = [];
         foreach ($names as $name) {
             $result[] = ['name' => $name];
@@ -58,7 +59,7 @@ class Client implements Stringable
 
     public function listDatabaseNames(array $options = []): array
     {
-        return zealphp_mongodb_list_databases($this->poolId);
+        return ErrorMapper::guard(fn () => zealphp_mongodb_list_databases($this->poolId));
     }
 
     public function getPoolId(): int
@@ -68,7 +69,7 @@ class Client implements Stringable
 
     public function dropDatabase(string $databaseName, array $options = []): array
     {
-        zealphp_mongodb_drop_database($this->poolId, $databaseName);
+        ErrorMapper::guard(fn () => zealphp_mongodb_drop_database($this->poolId, $databaseName));
 
         return ['ok' => 1];
     }

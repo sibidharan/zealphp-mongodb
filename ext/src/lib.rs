@@ -5,6 +5,7 @@ mod change_stream;
 mod gridfs;
 mod coroutine;
 mod cursor;
+mod errors;
 mod ops;
 mod options;
 mod ops_session;
@@ -30,24 +31,58 @@ pub fn zealphp_mongodb_in_coroutine() -> bool {
 pub fn zealphp_mongodb_connect(uri: &str) -> PhpResult<i64> {
     pool::connect(uri)
         .map(|id| id as i64)
-        .map_err(|e| PhpException::default(e))
+        .map_err(errors::to_php)
 }
 
 #[php_function]
 pub fn zealphp_mongodb_close(pool_id: i64) -> PhpResult<()> {
-    pool::close(pool_id as u64).map_err(|e| PhpException::default(e))
+    pool::close(pool_id as u64).map_err(errors::to_php)
 }
 
 #[php_function]
 pub fn zealphp_mongodb_list_databases(pool_id: i64) -> PhpResult<Zval> {
-    let client = pool::get_client(pool_id as u64).map_err(|e| PhpException::default(e))?;
-    let names = ops::list_databases(&client).map_err(|e| PhpException::default(e))?;
+    let client = pool::get_client(pool_id as u64).map_err(errors::to_php)?;
+    let names = ops::list_databases(&client).map_err(errors::to_php)?;
     let mut zval = Zval::new();
     let mut ht = ZendHashTable::new();
     for (i, name) in names.iter().enumerate() {
         let mut v = Zval::new();
         let _ = v.set_string(name, false);
         let _ = ht.insert_at_index(i as u64, v);
+    }
+    zval.set_hashtable(ht);
+    Ok(zval)
+}
+
+/// What the server said about the operation that has just failed, once; null
+/// when it said nothing.
+#[php_function]
+pub fn zealphp_mongodb_last_error() -> PhpResult<Zval> {
+    let mut zval = Zval::new();
+    let Some(detail) = errors::take() else {
+        zval.set_null();
+        return Ok(zval);
+    };
+    let mut errors = ZendHashTable::new();
+    for (i, e) in detail.write_errors.iter().enumerate() {
+        let mut one = ZendHashTable::new();
+        one.insert("index", e.index)?;
+        one.insert("code", i64::from(e.code))?;
+        one.insert("message", e.message.as_str())?;
+        let mut z = Zval::new();
+        z.set_hashtable(one);
+        errors.insert_at_index(i as u64, z)?;
+    }
+    let mut errors_z = Zval::new();
+    errors_z.set_hashtable(errors);
+    let mut ht = ZendHashTable::new();
+    ht.insert("message", detail.message)?;
+    ht.insert("server_message", detail.server_message)?;
+    ht.insert("kind", detail.kind)?;
+    ht.insert("code", i64::from(detail.code))?;
+    ht.insert("write_errors", errors_z)?;
+    if let Some(reply) = &detail.reply {
+        ht.insert("reply", bson_convert::doc_to_php(reply))?;
     }
     zval.set_hashtable(ht);
     Ok(zval)
@@ -535,14 +570,14 @@ pub fn zealphp_mongodb_find_one(
     filter: &Zval,
     opts: Option<&Zval>,
 ) -> PhpResult<Zval> {
-    let client = pool::get_client(pool_id as u64).map_err(|e| PhpException::default(e))?;
-    let filter_doc = bson_convert::php_to_doc(filter).map_err(|e| PhpException::default(e))?;
+    let client = pool::get_client(pool_id as u64).map_err(errors::to_php)?;
+    let filter_doc = bson_convert::php_to_doc(filter).map_err(errors::to_php)?;
     let fo = parse_find_one_options(opts)?;
     let result = match parse_session(opts)? {
         Some(sess) => ops_session::find_one(&client, db, col, filter_doc, fo, sess),
         None => ops::find_one_with_options(&client, db, col, filter_doc, fo),
     }
-    .map_err(|e| PhpException::default(e))?;
+    .map_err(errors::to_php)?;
     match result {
         Some(doc) => Ok(bson_convert::raw_doc_to_php(&doc)),
         None => {
@@ -561,11 +596,11 @@ pub fn zealphp_mongodb_find(
     filter: &Zval,
     opts: Option<&Zval>,
 ) -> PhpResult<i64> {
-    let client = pool::get_client(pool_id as u64).map_err(|e| PhpException::default(e))?;
-    let filter_doc = bson_convert::php_to_doc(filter).map_err(|e| PhpException::default(e))?;
+    let client = pool::get_client(pool_id as u64).map_err(errors::to_php)?;
+    let filter_doc = bson_convert::php_to_doc(filter).map_err(errors::to_php)?;
     let fo = parse_find_options(opts)?;
     let mongo_cursor = ops::find_with_options(&client, db, col, filter_doc, fo)
-        .map_err(|e| PhpException::default(e))?;
+        .map_err(errors::to_php)?;
     let cursor_id = cursor::store_cursor(mongo_cursor);
     Ok(cursor_id as i64)
 }
@@ -578,13 +613,13 @@ pub fn zealphp_mongodb_insert_one(
     document: &Zval,
     opts: Option<&Zval>,
 ) -> PhpResult<Zval> {
-    let client = pool::get_client(pool_id as u64).map_err(|e| PhpException::default(e))?;
-    let doc = bson_convert::php_to_doc(document).map_err(|e| PhpException::default(e))?;
+    let client = pool::get_client(pool_id as u64).map_err(errors::to_php)?;
+    let doc = bson_convert::php_to_doc(document).map_err(errors::to_php)?;
     let result = match parse_session(opts)? {
         Some(sess) => ops_session::insert_one(&client, db, col, doc, sess),
         None => ops::insert_one(&client, db, col, doc),
     }
-    .map_err(|e| PhpException::default(e))?;
+    .map_err(errors::to_php)?;
 
     let mut zval = Zval::new();
     let mut ht = ZendHashTable::new();
@@ -608,15 +643,15 @@ pub fn zealphp_mongodb_update_one(
     update: &Zval,
     opts: Option<&Zval>,
 ) -> PhpResult<Zval> {
-    let client = pool::get_client(pool_id as u64).map_err(|e| PhpException::default(e))?;
-    let filter_doc = bson_convert::php_to_doc(filter).map_err(|e| PhpException::default(e))?;
-    let update_doc = bson_convert::php_to_doc(update).map_err(|e| PhpException::default(e))?;
+    let client = pool::get_client(pool_id as u64).map_err(errors::to_php)?;
+    let filter_doc = bson_convert::php_to_doc(filter).map_err(errors::to_php)?;
+    let update_doc = bson_convert::php_to_doc(update).map_err(errors::to_php)?;
     let uo = parse_update_options(opts)?;
     let result = match parse_session(opts)? {
         Some(sess) => ops_session::update_one(&client, db, col, filter_doc, update_doc, uo, sess),
         None => ops::update_one_with_options(&client, db, col, filter_doc, update_doc, uo),
     }
-    .map_err(|e| PhpException::default(e))?;
+    .map_err(errors::to_php)?;
     Ok(update_result_to_zval(&result))
 }
 
@@ -629,15 +664,15 @@ pub fn zealphp_mongodb_update_many(
     update: &Zval,
     opts: Option<&Zval>,
 ) -> PhpResult<Zval> {
-    let client = pool::get_client(pool_id as u64).map_err(|e| PhpException::default(e))?;
-    let filter_doc = bson_convert::php_to_doc(filter).map_err(|e| PhpException::default(e))?;
-    let update_doc = bson_convert::php_to_doc(update).map_err(|e| PhpException::default(e))?;
+    let client = pool::get_client(pool_id as u64).map_err(errors::to_php)?;
+    let filter_doc = bson_convert::php_to_doc(filter).map_err(errors::to_php)?;
+    let update_doc = bson_convert::php_to_doc(update).map_err(errors::to_php)?;
     let uo = parse_update_options(opts)?;
     let result = match parse_session(opts)? {
         Some(sess) => ops_session::update_many(&client, db, col, filter_doc, update_doc, uo, sess),
         None => ops::update_many_with_options(&client, db, col, filter_doc, update_doc, uo),
     }
-    .map_err(|e| PhpException::default(e))?;
+    .map_err(errors::to_php)?;
     Ok(update_result_to_zval(&result))
 }
 
@@ -649,14 +684,14 @@ pub fn zealphp_mongodb_delete_one(
     filter: &Zval,
     opts: Option<&Zval>,
 ) -> PhpResult<Zval> {
-    let client = pool::get_client(pool_id as u64).map_err(|e| PhpException::default(e))?;
-    let filter_doc = bson_convert::php_to_doc(filter).map_err(|e| PhpException::default(e))?;
+    let client = pool::get_client(pool_id as u64).map_err(errors::to_php)?;
+    let filter_doc = bson_convert::php_to_doc(filter).map_err(errors::to_php)?;
     let options = parse_delete_options(opts)?;
     let result = match parse_session(opts)? {
         Some(sess) => ops_session::delete_one(&client, db, col, filter_doc, options, sess),
         None => ops::delete_one(&client, db, col, filter_doc, options),
     }
-    .map_err(|e| PhpException::default(e))?;
+    .map_err(errors::to_php)?;
     Ok(delete_result_to_zval(&result))
 }
 
@@ -668,14 +703,14 @@ pub fn zealphp_mongodb_delete_many(
     filter: &Zval,
     opts: Option<&Zval>,
 ) -> PhpResult<Zval> {
-    let client = pool::get_client(pool_id as u64).map_err(|e| PhpException::default(e))?;
-    let filter_doc = bson_convert::php_to_doc(filter).map_err(|e| PhpException::default(e))?;
+    let client = pool::get_client(pool_id as u64).map_err(errors::to_php)?;
+    let filter_doc = bson_convert::php_to_doc(filter).map_err(errors::to_php)?;
     let options = parse_delete_options(opts)?;
     let result = match parse_session(opts)? {
         Some(sess) => ops_session::delete_many(&client, db, col, filter_doc, options, sess),
         None => ops::delete_many(&client, db, col, filter_doc, options),
     }
-    .map_err(|e| PhpException::default(e))?;
+    .map_err(errors::to_php)?;
     Ok(delete_result_to_zval(&result))
 }
 
@@ -688,15 +723,15 @@ pub fn zealphp_mongodb_replace_one(
     replacement: &Zval,
     opts: Option<&Zval>,
 ) -> PhpResult<Zval> {
-    let client = pool::get_client(pool_id as u64).map_err(|e| PhpException::default(e))?;
-    let filter_doc = bson_convert::php_to_doc(filter).map_err(|e| PhpException::default(e))?;
-    let replacement_doc = bson_convert::php_to_doc(replacement).map_err(|e| PhpException::default(e))?;
+    let client = pool::get_client(pool_id as u64).map_err(errors::to_php)?;
+    let filter_doc = bson_convert::php_to_doc(filter).map_err(errors::to_php)?;
+    let replacement_doc = bson_convert::php_to_doc(replacement).map_err(errors::to_php)?;
     let ro = parse_replace_options(opts)?;
     let result = match parse_session(opts)? {
         Some(sess) => ops_session::replace_one(&client, db, col, filter_doc, replacement_doc, ro, sess),
         None => ops::replace_one_with_options(&client, db, col, filter_doc, replacement_doc, ro),
     }
-    .map_err(|e| PhpException::default(e))?;
+    .map_err(errors::to_php)?;
     Ok(update_result_to_zval(&result))
 }
 
@@ -708,14 +743,14 @@ pub fn zealphp_mongodb_count_documents(
     filter: &Zval,
     opts: Option<&Zval>,
 ) -> PhpResult<i64> {
-    let client = pool::get_client(pool_id as u64).map_err(|e| PhpException::default(e))?;
-    let filter_doc = bson_convert::php_to_doc(filter).map_err(|e| PhpException::default(e))?;
+    let client = pool::get_client(pool_id as u64).map_err(errors::to_php)?;
+    let filter_doc = bson_convert::php_to_doc(filter).map_err(errors::to_php)?;
     let options = parse_count_options(opts)?;
     let count = match parse_session(opts)? {
         Some(sess) => ops_session::count_documents(&client, db, col, filter_doc, options, sess),
         None => ops::count_documents(&client, db, col, filter_doc, options),
     }
-    .map_err(|e| PhpException::default(e))?;
+    .map_err(errors::to_php)?;
     Ok(count as i64)
 }
 
@@ -727,11 +762,11 @@ pub fn zealphp_mongodb_aggregate(
     pipeline: &Zval,
     opts: Option<&Zval>,
 ) -> PhpResult<i64> {
-    let client = pool::get_client(pool_id as u64).map_err(|e| PhpException::default(e))?;
+    let client = pool::get_client(pool_id as u64).map_err(errors::to_php)?;
     let pipeline_docs =
-        bson_convert::php_to_pipeline(pipeline).map_err(|e| PhpException::default(e))?;
+        bson_convert::php_to_pipeline(pipeline).map_err(errors::to_php)?;
     let mongo_cursor = ops::aggregate(&client, db, col, pipeline_docs, parse_aggregate_options(opts)?)
-        .map_err(|e| PhpException::default(e))?;
+        .map_err(errors::to_php)?;
     let cursor_id = cursor::store_doc_cursor(mongo_cursor);
     Ok(cursor_id as i64)
 }
@@ -745,14 +780,14 @@ pub fn zealphp_mongodb_distinct(
     filter: &Zval,
     opts: Option<&Zval>,
 ) -> PhpResult<Zval> {
-    let client = pool::get_client(pool_id as u64).map_err(|e| PhpException::default(e))?;
-    let filter_doc = bson_convert::php_to_doc(filter).map_err(|e| PhpException::default(e))?;
+    let client = pool::get_client(pool_id as u64).map_err(errors::to_php)?;
+    let filter_doc = bson_convert::php_to_doc(filter).map_err(errors::to_php)?;
     let options = parse_distinct_options(opts)?;
     let values = match parse_session(opts)? {
         Some(sess) => ops_session::distinct(&client, db, col, field_name, filter_doc, options, sess),
         None => ops::distinct(&client, db, col, field_name, filter_doc, options),
     }
-    .map_err(|e| PhpException::default(e))?;
+    .map_err(errors::to_php)?;
 
     let mut zval = Zval::new();
     let mut ht = ZendHashTable::new();
@@ -772,15 +807,15 @@ pub fn zealphp_mongodb_find_one_and_update(
     update: &Zval,
     opts: Option<&Zval>,
 ) -> PhpResult<Zval> {
-    let client = pool::get_client(pool_id as u64).map_err(|e| PhpException::default(e))?;
-    let filter_doc = bson_convert::php_to_doc(filter).map_err(|e| PhpException::default(e))?;
-    let update_doc = bson_convert::php_to_doc(update).map_err(|e| PhpException::default(e))?;
+    let client = pool::get_client(pool_id as u64).map_err(errors::to_php)?;
+    let filter_doc = bson_convert::php_to_doc(filter).map_err(errors::to_php)?;
+    let update_doc = bson_convert::php_to_doc(update).map_err(errors::to_php)?;
     let fo = parse_find_one_and_update_options(opts)?;
     let result = match parse_session(opts)? {
         Some(sess) => ops_session::find_one_and_update(&client, db, col, filter_doc, update_doc, fo, sess),
         None => ops::find_one_and_update_with_options(&client, db, col, filter_doc, update_doc, fo),
     }
-    .map_err(|e| PhpException::default(e))?;
+    .map_err(errors::to_php)?;
     match result {
         Some(doc) => Ok(bson_convert::raw_doc_to_php(&doc)),
         None => {
@@ -799,14 +834,14 @@ pub fn zealphp_mongodb_find_one_and_delete(
     filter: &Zval,
     opts: Option<&Zval>,
 ) -> PhpResult<Zval> {
-    let client = pool::get_client(pool_id as u64).map_err(|e| PhpException::default(e))?;
-    let filter_doc = bson_convert::php_to_doc(filter).map_err(|e| PhpException::default(e))?;
+    let client = pool::get_client(pool_id as u64).map_err(errors::to_php)?;
+    let filter_doc = bson_convert::php_to_doc(filter).map_err(errors::to_php)?;
     let options = parse_find_one_and_delete_options(opts)?;
     let result = match parse_session(opts)? {
         Some(sess) => ops_session::find_one_and_delete(&client, db, col, filter_doc, options, sess),
         None => ops::find_one_and_delete(&client, db, col, filter_doc, options),
     }
-    .map_err(|e| PhpException::default(e))?;
+    .map_err(errors::to_php)?;
     match result {
         Some(doc) => Ok(bson_convert::raw_doc_to_php(&doc)),
         None => {
@@ -826,15 +861,15 @@ pub fn zealphp_mongodb_find_one_and_replace(
     replacement: &Zval,
     opts: Option<&Zval>,
 ) -> PhpResult<Zval> {
-    let client = pool::get_client(pool_id as u64).map_err(|e| PhpException::default(e))?;
-    let filter_doc = bson_convert::php_to_doc(filter).map_err(|e| PhpException::default(e))?;
-    let replacement_doc = bson_convert::php_to_doc(replacement).map_err(|e| PhpException::default(e))?;
+    let client = pool::get_client(pool_id as u64).map_err(errors::to_php)?;
+    let filter_doc = bson_convert::php_to_doc(filter).map_err(errors::to_php)?;
+    let replacement_doc = bson_convert::php_to_doc(replacement).map_err(errors::to_php)?;
     let fo = parse_find_one_and_replace_options(opts)?;
     let result = match parse_session(opts)? {
         Some(sess) => ops_session::find_one_and_replace(&client, db, col, filter_doc, replacement_doc, fo, sess),
         None => ops::find_one_and_replace_with_options(&client, db, col, filter_doc, replacement_doc, fo),
     }
-    .map_err(|e| PhpException::default(e))?;
+    .map_err(errors::to_php)?;
     match result {
         Some(doc) => Ok(bson_convert::raw_doc_to_php(&doc)),
         None => {
@@ -853,14 +888,14 @@ pub fn zealphp_mongodb_create_index(
     keys: &Zval,
     opts: Option<&Zval>,
 ) -> PhpResult<Zval> {
-    let client = pool::get_client(pool_id as u64).map_err(|e| PhpException::default(e))?;
-    let keys_doc = bson_convert::php_to_doc(keys).map_err(|e| PhpException::default(e))?;
+    let client = pool::get_client(pool_id as u64).map_err(errors::to_php)?;
+    let keys_doc = bson_convert::php_to_doc(keys).map_err(errors::to_php)?;
     let opts_doc = match opts {
-        Some(z) if !z.is_null() => Some(bson_convert::php_to_doc(z).map_err(|e| PhpException::default(e))?),
+        Some(z) if !z.is_null() => Some(bson_convert::php_to_doc(z).map_err(errors::to_php)?),
         _ => None,
     };
     let name = ops::create_index(&client, db, col, keys_doc, opts_doc)
-        .map_err(|e| PhpException::default(e))?;
+        .map_err(errors::to_php)?;
     let mut z = Zval::new();
     let _ = z.set_string(&name, false);
     Ok(z)
@@ -870,7 +905,7 @@ pub fn zealphp_mongodb_create_index(
 
 #[php_function]
 pub fn zealphp_mongodb_cursor_next(cursor_id: i64) -> PhpResult<Zval> {
-    let result = cursor::next_doc(cursor_id as u64).map_err(|e| PhpException::default(e))?;
+    let result = cursor::next_doc(cursor_id as u64).map_err(errors::to_php)?;
     match result {
         Some(doc) => Ok(bson_convert::raw_doc_to_php(&doc)),
         None => {
@@ -894,8 +929,8 @@ pub fn zealphp_mongodb_find_all(
     filter: &Zval,
     opts: Option<&Zval>,
 ) -> PhpResult<Zval> {
-    let client = pool::get_client(pool_id as u64).map_err(|e| PhpException::default(e))?;
-    let filter_doc = bson_convert::php_to_doc(filter).map_err(|e| PhpException::default(e))?;
+    let client = pool::get_client(pool_id as u64).map_err(errors::to_php)?;
+    let filter_doc = bson_convert::php_to_doc(filter).map_err(errors::to_php)?;
     let fo = parse_find_options(opts)?;
 
     let docs: Vec<bson::raw::RawDocumentBuf> = match parse_session(opts)? {
@@ -909,7 +944,7 @@ pub fn zealphp_mongodb_find_all(
             })
         }
     }
-    .map_err(|e| PhpException::default(e))?;
+    .map_err(errors::to_php)?;
 
     let mut zval = Zval::new();
     let mut ht = ZendHashTable::with_capacity(docs.len() as u32);
@@ -928,9 +963,9 @@ pub fn zealphp_mongodb_aggregate_all(
     pipeline: &Zval,
     opts: Option<&Zval>,
 ) -> PhpResult<Zval> {
-    let client = pool::get_client(pool_id as u64).map_err(|e| PhpException::default(e))?;
+    let client = pool::get_client(pool_id as u64).map_err(errors::to_php)?;
     let pipeline_docs =
-        bson_convert::php_to_pipeline(pipeline).map_err(|e| PhpException::default(e))?;
+        bson_convert::php_to_pipeline(pipeline).map_err(errors::to_php)?;
 
     let options = parse_aggregate_options(opts)?;
     let docs: Vec<bson::Document> = match parse_session(opts)? {
@@ -944,7 +979,7 @@ pub fn zealphp_mongodb_aggregate_all(
             })
         }
     }
-    .map_err(|e| PhpException::default(e))?;
+    .map_err(errors::to_php)?;
 
     let mut zval = Zval::new();
     let mut ht = ZendHashTable::with_capacity(docs.len() as u32);
@@ -957,7 +992,7 @@ pub fn zealphp_mongodb_aggregate_all(
 
 #[php_function]
 pub fn zealphp_mongodb_cursor_to_array(cursor_id: i64) -> PhpResult<Zval> {
-    let docs = cursor::drain_to_vec(cursor_id as u64).map_err(|e| PhpException::default(e))?;
+    let docs = cursor::drain_to_vec(cursor_id as u64).map_err(errors::to_php)?;
     let mut zval = Zval::new();
     let mut ht = ZendHashTable::with_capacity(docs.len() as u32);
     for (i, doc) in docs.iter().enumerate() {
@@ -1108,8 +1143,8 @@ pub fn zealphp_mongodb_find_cursor_async(
     filter: &Zval,
     opts: Option<&Zval>,
 ) -> PhpResult<Zval> {
-    let client = pool::get_async_client(pool_id as u64).map_err(|e| PhpException::default(e))?;
-    let filter_doc = bson_convert::php_to_doc(filter).map_err(|e| PhpException::default(e))?;
+    let client = pool::get_async_client(pool_id as u64).map_err(errors::to_php)?;
+    let filter_doc = bson_convert::php_to_doc(filter).map_err(errors::to_php)?;
     let find_opts = parse_find_options(opts)?;
 
     let task_id = async_store::new_task_id();
@@ -1173,8 +1208,8 @@ pub fn zealphp_mongodb_aggregate_cursor_async(
     col: &str,
     pipeline: &Zval,
 ) -> PhpResult<Zval> {
-    let client = pool::get_async_client(pool_id as u64).map_err(|e| PhpException::default(e))?;
-    let pipeline_docs = bson_convert::php_to_pipeline(pipeline).map_err(|e| PhpException::default(e))?;
+    let client = pool::get_async_client(pool_id as u64).map_err(errors::to_php)?;
+    let pipeline_docs = bson_convert::php_to_pipeline(pipeline).map_err(errors::to_php)?;
 
     let task_id = async_store::new_task_id();
     let efd = coroutine::create_eventfd();
@@ -1244,17 +1279,17 @@ pub fn zealphp_mongodb_aggregate_cursor_async(
 pub fn zealphp_mongodb_insert_many(
     pool_id: i64, db: &str, col: &str, documents: &Zval, opts: Option<&Zval>,
 ) -> PhpResult<Zval> {
-    let client = pool::get_client(pool_id as u64).map_err(|e| PhpException::default(e))?;
+    let client = pool::get_client(pool_id as u64).map_err(errors::to_php)?;
     let docs_arr = documents.array().ok_or_else(|| PhpException::default("Expected array of documents".to_string()))?;
     let mut docs = Vec::new();
     for (_, val) in docs_arr.iter() {
-        docs.push(bson_convert::php_to_doc(val).map_err(|e| PhpException::default(e))?);
+        docs.push(bson_convert::php_to_doc(val).map_err(errors::to_php)?);
     }
     let result = match parse_session(opts)? {
         Some(sess) => ops_session::insert_many(&client, db, col, docs, sess),
         None => ops::insert_many(&client, db, col, docs),
     }
-    .map_err(|e| PhpException::default(e))?;
+    .map_err(errors::to_php)?;
 
     let mut zval = Zval::new();
     let mut ht = ZendHashTable::new();
@@ -1277,21 +1312,21 @@ pub fn zealphp_mongodb_insert_many(
 
 #[php_function]
 pub fn zealphp_mongodb_estimated_document_count(pool_id: i64, db: &str, col: &str) -> PhpResult<i64> {
-    let client = pool::get_client(pool_id as u64).map_err(|e| PhpException::default(e))?;
-    let count = ops::estimated_document_count(&client, db, col).map_err(|e| PhpException::default(e))?;
+    let client = pool::get_client(pool_id as u64).map_err(errors::to_php)?;
+    let count = ops::estimated_document_count(&client, db, col).map_err(errors::to_php)?;
     Ok(count as i64)
 }
 
 #[php_function]
 pub fn zealphp_mongodb_drop_collection(pool_id: i64, db: &str, col: &str) -> PhpResult<()> {
-    let client = pool::get_client(pool_id as u64).map_err(|e| PhpException::default(e))?;
-    ops::drop_collection(&client, db, col).map_err(|e| PhpException::default(e))
+    let client = pool::get_client(pool_id as u64).map_err(errors::to_php)?;
+    ops::drop_collection(&client, db, col).map_err(errors::to_php)
 }
 
 #[php_function]
 pub fn zealphp_mongodb_list_indexes(pool_id: i64, db: &str, col: &str) -> PhpResult<Zval> {
-    let client = pool::get_client(pool_id as u64).map_err(|e| PhpException::default(e))?;
-    let indexes = ops::list_indexes(&client, db, col).map_err(|e| PhpException::default(e))?;
+    let client = pool::get_client(pool_id as u64).map_err(errors::to_php)?;
+    let indexes = ops::list_indexes(&client, db, col).map_err(errors::to_php)?;
     let mut zval = Zval::new();
     let mut ht = ZendHashTable::new();
     for (i, doc) in indexes.iter().enumerate() {
@@ -1303,40 +1338,40 @@ pub fn zealphp_mongodb_list_indexes(pool_id: i64, db: &str, col: &str) -> PhpRes
 
 #[php_function]
 pub fn zealphp_mongodb_drop_index(pool_id: i64, db: &str, col: &str, index_name: &str) -> PhpResult<()> {
-    let client = pool::get_client(pool_id as u64).map_err(|e| PhpException::default(e))?;
-    ops::drop_index(&client, db, col, index_name).map_err(|e| PhpException::default(e))
+    let client = pool::get_client(pool_id as u64).map_err(errors::to_php)?;
+    ops::drop_index(&client, db, col, index_name).map_err(errors::to_php)
 }
 
 #[php_function]
 pub fn zealphp_mongodb_drop_indexes(pool_id: i64, db: &str, col: &str) -> PhpResult<()> {
-    let client = pool::get_client(pool_id as u64).map_err(|e| PhpException::default(e))?;
-    ops::drop_indexes(&client, db, col).map_err(|e| PhpException::default(e))
+    let client = pool::get_client(pool_id as u64).map_err(errors::to_php)?;
+    ops::drop_indexes(&client, db, col).map_err(errors::to_php)
 }
 
 #[php_function]
 pub fn zealphp_mongodb_run_command(pool_id: i64, db: &str, command: &Zval) -> PhpResult<Zval> {
-    let client = pool::get_client(pool_id as u64).map_err(|e| PhpException::default(e))?;
-    let cmd = bson_convert::php_to_doc(command).map_err(|e| PhpException::default(e))?;
-    let result = ops::run_command(&client, db, cmd).map_err(|e| PhpException::default(e))?;
+    let client = pool::get_client(pool_id as u64).map_err(errors::to_php)?;
+    let cmd = bson_convert::php_to_doc(command).map_err(errors::to_php)?;
+    let result = ops::run_command(&client, db, cmd).map_err(errors::to_php)?;
     Ok(bson_convert::doc_to_php(&result))
 }
 
 #[php_function]
 pub fn zealphp_mongodb_create_collection(pool_id: i64, db: &str, name: &str) -> PhpResult<()> {
-    let client = pool::get_client(pool_id as u64).map_err(|e| PhpException::default(e))?;
-    ops::create_collection(&client, db, name).map_err(|e| PhpException::default(e))
+    let client = pool::get_client(pool_id as u64).map_err(errors::to_php)?;
+    ops::create_collection(&client, db, name).map_err(errors::to_php)
 }
 
 #[php_function]
 pub fn zealphp_mongodb_drop_database(pool_id: i64, db: &str) -> PhpResult<()> {
-    let client = pool::get_client(pool_id as u64).map_err(|e| PhpException::default(e))?;
-    ops::drop_database(&client, db).map_err(|e| PhpException::default(e))
+    let client = pool::get_client(pool_id as u64).map_err(errors::to_php)?;
+    ops::drop_database(&client, db).map_err(errors::to_php)
 }
 
 #[php_function]
 pub fn zealphp_mongodb_list_collection_names(pool_id: i64, db: &str) -> PhpResult<Zval> {
-    let client = pool::get_client(pool_id as u64).map_err(|e| PhpException::default(e))?;
-    let names = ops::list_collection_names(&client, db).map_err(|e| PhpException::default(e))?;
+    let client = pool::get_client(pool_id as u64).map_err(errors::to_php)?;
+    let names = ops::list_collection_names(&client, db).map_err(errors::to_php)?;
     let mut zval = Zval::new();
     let mut ht = ZendHashTable::new();
     for (i, name) in names.iter().enumerate() {
@@ -1366,17 +1401,17 @@ pub fn zealphp_mongodb_exec_async(
     filter_or_doc: &Zval,
     update_or_pipeline: &Zval,
 ) -> PhpResult<Zval> {
-    let client = pool::get_async_client(pool_id as u64).map_err(|e| PhpException::default(e))?;
+    let client = pool::get_async_client(pool_id as u64).map_err(errors::to_php)?;
     let filter_doc = if !filter_or_doc.is_null() {
-        Some(bson_convert::php_to_doc(filter_or_doc).map_err(|e| PhpException::default(e))?)
+        Some(bson_convert::php_to_doc(filter_or_doc).map_err(errors::to_php)?)
     } else {
         None
     };
     let update_docs = if !update_or_pipeline.is_null() {
         if op == "aggregate" || op == "aggregate_cursor" {
-            Some(bson_convert::php_to_pipeline(update_or_pipeline).map_err(|e| PhpException::default(e))?)
+            Some(bson_convert::php_to_pipeline(update_or_pipeline).map_err(errors::to_php)?)
         } else {
-            Some(vec![bson_convert::php_to_doc(update_or_pipeline).map_err(|e| PhpException::default(e))?])
+            Some(vec![bson_convert::php_to_doc(update_or_pipeline).map_err(errors::to_php)?])
         }
     } else {
         None
@@ -1495,6 +1530,12 @@ fn update_result_to_zval(result: &mongodb::results::UpdateResult) -> Zval {
     let mut modified = Zval::new();
     modified.set_long(result.modified_count as i64);
     let _ = ht.insert("modified_count", modified);
+    let mut upserted = Zval::new();
+    upserted.set_long(i64::from(result.upserted_id.is_some()));
+    let _ = ht.insert("upserted_count", upserted);
+    if let Some(id) = &result.upserted_id {
+        let _ = ht.insert("upserted_id", bson_convert::bson_to_zval(id));
+    }
     let mut ack = Zval::new();
     ack.set_bool(true);
     let _ = ht.insert("acknowledged", ack);

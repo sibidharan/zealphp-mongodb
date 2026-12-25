@@ -265,9 +265,7 @@ pub fn find_one_and_replace(
 ) -> Result<Option<RawDocumentBuf>, String> {
     let collection = client.database(db).collection::<Document>(col);
     coroutine::run_sync(async move {
-        match collection.find_one_and_replace(filter, replacement).await
-            .map_err(|e| mongodb::error::Error::custom(e))?
-        {
+        match collection.find_one_and_replace(filter, replacement).await? {
             Some(doc) => {
                 let raw = RawDocumentBuf::from_document(&doc)
                     .map_err(|e| mongodb::error::Error::custom(e))?;
@@ -415,9 +413,7 @@ pub fn find_one_and_replace_with_options(
 ) -> Result<Option<RawDocumentBuf>, String> {
     let collection = client.database(db).collection::<Document>(col);
     coroutine::run_sync(async move {
-        match collection.find_one_and_replace(filter, replacement).with_options(opts).await
-            .map_err(|e| mongodb::error::Error::custom(e))?
-        {
+        match collection.find_one_and_replace(filter, replacement).with_options(opts).await? {
             Some(doc) => {
                 let raw = RawDocumentBuf::from_document(&doc)
                     .map_err(|e| mongodb::error::Error::custom(e))?;
