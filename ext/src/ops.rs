@@ -140,6 +140,16 @@ pub fn find_one_and_delete(
     coroutine::run_sync(async move { collection.find_one_and_delete(filter).await })
 }
 
+/// PHP integers arrive as i64, floats as f64.
+fn index_number(value: &bson::Bson) -> Option<f64> {
+    match value {
+        bson::Bson::Int32(n) => Some(f64::from(*n)),
+        bson::Bson::Int64(n) => Some(*n as f64),
+        bson::Bson::Double(n) => Some(*n),
+        _ => None,
+    }
+}
+
 pub fn create_index(
     client: &Client,
     db: &str,
@@ -188,6 +198,40 @@ pub fn create_index(
         }
         if let Ok(se) = opts.get_document("storageEngine") {
             idx_opts.storage_engine = Some(se.clone());
+        }
+        if let Ok(lang) = opts.get_str("language_override") {
+            idx_opts.language_override = Some(lang.to_string());
+        }
+        // A malformed collation is an error: an index without it would answer
+        // (and enforce uniqueness) under different comparison rules.
+        if let Ok(collation) = opts.get_document("collation") {
+            idx_opts.collation = Some(
+                bson::from_document(collation.clone()).map_err(|e| format!("invalid collation: {e}"))?,
+            );
+        }
+        if let Some(bits) = opts.get("bits").and_then(index_number) {
+            idx_opts.bits = Some(bits as u32);
+        }
+        if let Some(min) = opts.get("min").and_then(index_number) {
+            idx_opts.min = Some(min);
+        }
+        if let Some(max) = opts.get("max").and_then(index_number) {
+            idx_opts.max = Some(max);
+        }
+        if let Some(v) = opts.get("textIndexVersion").and_then(index_number) {
+            idx_opts.text_index_version = Some(match v as u32 {
+                1 => mongodb::options::TextIndexVersion::V1,
+                2 => mongodb::options::TextIndexVersion::V2,
+                3 => mongodb::options::TextIndexVersion::V3,
+                n => mongodb::options::TextIndexVersion::Custom(n),
+            });
+        }
+        if let Some(v) = opts.get("2dsphereIndexVersion").and_then(index_number) {
+            idx_opts.sphere_2d_index_version = Some(match v as u32 {
+                2 => mongodb::options::Sphere2DIndexVersion::V2,
+                3 => mongodb::options::Sphere2DIndexVersion::V3,
+                n => mongodb::options::Sphere2DIndexVersion::Custom(n),
+            });
         }
     }
     let index_model = mongodb::IndexModel::builder().keys(keys).options(idx_opts).build();
@@ -263,7 +307,15 @@ pub fn list_indexes(client: &Client, db: &str, col: &str) -> Result<Vec<Document
     let database = client.database(db);
     let col = col.to_string();
     coroutine::run_sync(async move {
-        let result = database.run_command(bson::doc! { "listIndexes": &col }).await?;
+        let result = match database.run_command(bson::doc! { "listIndexes": &col }).await {
+            Ok(result) => result,
+            // NamespaceNotFound: a collection nobody wrote to yet has no
+            // indexes; the official driver answers with an empty list too.
+            Err(e) if matches!(*e.kind, mongodb::error::ErrorKind::Command(ref c) if c.code == 26) => {
+                return Ok(Vec::new());
+            }
+            Err(e) => return Err(e),
+        };
         let indexes = result
             .get_document("cursor")
             .ok()
