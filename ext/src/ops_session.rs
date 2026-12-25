@@ -46,12 +46,13 @@ pub fn find_all(
 }
 
 pub fn aggregate_all(
-    client: &Client, db: &str, col: &str, pipeline: Vec<Document>, session: SharedSession,
+    client: &Client, db: &str, col: &str, pipeline: Vec<Document>,
+    opts: mongodb::options::AggregateOptions, session: SharedSession,
 ) -> Result<Vec<Document>, String> {
     let collection = client.database(db).collection::<Document>(col);
     coroutine::run_sync(async move {
         let mut guard = session.lock().await;
-        let mut cursor = collection.aggregate(pipeline).session(&mut *guard).await?;
+        let mut cursor = collection.aggregate(pipeline).with_options(opts).session(&mut *guard).await?;
         let mut docs = Vec::new();
         while let Some(doc) = cursor.next(&mut *guard).await.transpose()? {
             docs.push(doc);
@@ -103,22 +104,24 @@ pub fn update_many(
 }
 
 pub fn delete_one(
-    client: &Client, db: &str, col: &str, filter: Document, session: SharedSession,
+    client: &Client, db: &str, col: &str, filter: Document,
+    opts: mongodb::options::DeleteOptions, session: SharedSession,
 ) -> Result<mongodb::results::DeleteResult, String> {
     let collection = client.database(db).collection::<Document>(col);
     coroutine::run_sync(async move {
         let mut guard = session.lock().await;
-        collection.delete_one(filter).session(&mut *guard).await
+        collection.delete_one(filter).with_options(opts).session(&mut *guard).await
     })
 }
 
 pub fn delete_many(
-    client: &Client, db: &str, col: &str, filter: Document, session: SharedSession,
+    client: &Client, db: &str, col: &str, filter: Document,
+    opts: mongodb::options::DeleteOptions, session: SharedSession,
 ) -> Result<mongodb::results::DeleteResult, String> {
     let collection = client.database(db).collection::<Document>(col);
     coroutine::run_sync(async move {
         let mut guard = session.lock().await;
-        collection.delete_many(filter).session(&mut *guard).await
+        collection.delete_many(filter).with_options(opts).session(&mut *guard).await
     })
 }
 
@@ -134,23 +137,25 @@ pub fn replace_one(
 }
 
 pub fn count_documents(
-    client: &Client, db: &str, col: &str, filter: Document, session: SharedSession,
+    client: &Client, db: &str, col: &str, filter: Document,
+    opts: mongodb::options::CountOptions, session: SharedSession,
 ) -> Result<u64, String> {
     let collection = client.database(db).collection::<Document>(col);
     coroutine::run_sync(async move {
         let mut guard = session.lock().await;
-        collection.count_documents(filter).session(&mut *guard).await
+        collection.count_documents(filter).with_options(opts).session(&mut *guard).await
     })
 }
 
 pub fn distinct(
-    client: &Client, db: &str, col: &str, field_name: &str, filter: Document, session: SharedSession,
+    client: &Client, db: &str, col: &str, field_name: &str, filter: Document,
+    opts: mongodb::options::DistinctOptions, session: SharedSession,
 ) -> Result<Vec<bson::Bson>, String> {
     let collection = client.database(db).collection::<Document>(col);
     let field = field_name.to_string();
     coroutine::run_sync(async move {
         let mut guard = session.lock().await;
-        collection.distinct(&field, filter).session(&mut *guard).await
+        collection.distinct(&field, filter).with_options(opts).session(&mut *guard).await
     })
 }
 
@@ -166,12 +171,13 @@ pub fn find_one_and_update(
 }
 
 pub fn find_one_and_delete(
-    client: &Client, db: &str, col: &str, filter: Document, session: SharedSession,
+    client: &Client, db: &str, col: &str, filter: Document,
+    opts: mongodb::options::FindOneAndDeleteOptions, session: SharedSession,
 ) -> Result<Option<RawDocumentBuf>, String> {
     let collection = client.database(db).collection::<RawDocumentBuf>(col);
     coroutine::run_sync(async move {
         let mut guard = session.lock().await;
-        collection.find_one_and_delete(filter).session(&mut *guard).await
+        collection.find_one_and_delete(filter).with_options(opts).session(&mut *guard).await
     })
 }
 

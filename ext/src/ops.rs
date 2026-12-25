@@ -61,9 +61,10 @@ pub fn delete_one(
     db: &str,
     col: &str,
     filter: Document,
+    opts: mongodb::options::DeleteOptions,
 ) -> Result<mongodb::results::DeleteResult, String> {
     let collection = client.database(db).collection::<Document>(col);
-    coroutine::run_sync(async move { collection.delete_one(filter).await })
+    coroutine::run_sync(async move { collection.delete_one(filter).with_options(opts).await })
 }
 
 pub fn delete_many(
@@ -71,9 +72,10 @@ pub fn delete_many(
     db: &str,
     col: &str,
     filter: Document,
+    opts: mongodb::options::DeleteOptions,
 ) -> Result<mongodb::results::DeleteResult, String> {
     let collection = client.database(db).collection::<Document>(col);
-    coroutine::run_sync(async move { collection.delete_many(filter).await })
+    coroutine::run_sync(async move { collection.delete_many(filter).with_options(opts).await })
 }
 
 pub fn replace_one(
@@ -92,9 +94,10 @@ pub fn count_documents(
     db: &str,
     col: &str,
     filter: Document,
+    opts: mongodb::options::CountOptions,
 ) -> Result<u64, String> {
     let collection = client.database(db).collection::<Document>(col);
-    coroutine::run_sync(async move { collection.count_documents(filter).await })
+    coroutine::run_sync(async move { collection.count_documents(filter).with_options(opts).await })
 }
 
 pub fn distinct(
@@ -103,10 +106,11 @@ pub fn distinct(
     col: &str,
     field_name: &str,
     filter: Document,
+    opts: mongodb::options::DistinctOptions,
 ) -> Result<Vec<bson::Bson>, String> {
     let collection = client.database(db).collection::<Document>(col);
     let field = field_name.to_string();
-    coroutine::run_sync(async move { collection.distinct(&field, filter).await })
+    coroutine::run_sync(async move { collection.distinct(&field, filter).with_options(opts).await })
 }
 
 pub fn aggregate(
@@ -114,9 +118,10 @@ pub fn aggregate(
     db: &str,
     col: &str,
     pipeline: Vec<Document>,
+    opts: mongodb::options::AggregateOptions,
 ) -> Result<mongodb::Cursor<Document>, String> {
     let collection = client.database(db).collection::<Document>(col);
-    coroutine::run_sync(async move { collection.aggregate(pipeline).await })
+    coroutine::run_sync(async move { collection.aggregate(pipeline).with_options(opts).await })
 }
 
 pub fn find_one_and_update(
@@ -135,9 +140,10 @@ pub fn find_one_and_delete(
     db: &str,
     col: &str,
     filter: Document,
+    opts: mongodb::options::FindOneAndDeleteOptions,
 ) -> Result<Option<RawDocumentBuf>, String> {
     let collection = client.database(db).collection::<RawDocumentBuf>(col);
-    coroutine::run_sync(async move { collection.find_one_and_delete(filter).await })
+    coroutine::run_sync(async move { collection.find_one_and_delete(filter).with_options(opts).await })
 }
 
 /// PHP integers arrive as i64, floats as f64.

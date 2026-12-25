@@ -6,12 +6,14 @@ mod gridfs;
 mod coroutine;
 mod cursor;
 mod ops;
+mod options;
 mod ops_session;
 mod pool;
 mod session;
 
 use ext_php_rs::prelude::*;
 use ext_php_rs::types::{ZendHashTable, Zval};
+use options::Opts;
 
 #[php_function]
 pub fn zealphp_mongodb_version() -> String {
@@ -53,91 +55,171 @@ pub fn zealphp_mongodb_list_databases(pool_id: i64) -> PhpResult<Zval> {
 
 // --- Options parsing helpers ---
 
-fn parse_find_options(opts: Option<&Zval>) -> mongodb::options::FindOptions {
+// Options read here since the first release keep ignoring a value of the wrong
+// type; everything read through `Opts` refuses it.
+
+fn parse_find_options(opts: Option<&Zval>) -> PhpResult<mongodb::options::FindOptions> {
     let mut fo = mongodb::options::FindOptions::default();
-    if let Some(z) = opts {
-        if !z.is_null() {
-            if let Some(arr) = z.array() {
-                if let Some(v) = arr.get("limit") { if let Some(n) = v.long() { fo.limit = Some(n); } }
-                if let Some(v) = arr.get("skip") { if let Some(n) = v.long() { fo.skip = Some(n as u64); } }
-                if let Some(v) = arr.get("sort") { if let Ok(d) = bson_convert::php_to_doc(v) { fo.sort = Some(d); } }
-                if let Some(v) = arr.get("projection") { if let Ok(d) = bson_convert::php_to_doc(v) { fo.projection = Some(d); } }
-            }
-        }
+    if let Some(arr) = opts.and_then(|z| z.array()) {
+        if let Some(v) = arr.get("limit") { if let Some(n) = v.long() { fo.limit = Some(n); } }
+        if let Some(v) = arr.get("skip") { if let Some(n) = v.long() { fo.skip = Some(n as u64); } }
+        if let Some(v) = arr.get("sort") { if let Ok(d) = bson_convert::php_to_doc(v) { fo.sort = Some(d); } }
+        if let Some(v) = arr.get("projection") { if let Ok(d) = bson_convert::php_to_doc(v) { fo.projection = Some(d); } }
     }
-    fo
+    let o = Opts::new(opts);
+    fo.collation = o.collation()?;
+    fo.hint = o.hint()?;
+    fo.max_time = o.millis("maxTimeMS")?;
+    fo.allow_disk_use = o.flag("allowDiskUse")?;
+    fo.let_vars = o.document("let")?;
+    fo.comment = o.comment()?;
+    fo.min = o.document("min")?;
+    fo.max = o.document("max")?;
+    Ok(fo)
 }
 
-fn parse_find_one_options(opts: Option<&Zval>) -> mongodb::options::FindOneOptions {
+fn parse_find_one_options(opts: Option<&Zval>) -> PhpResult<mongodb::options::FindOneOptions> {
     let mut fo = mongodb::options::FindOneOptions::default();
-    if let Some(z) = opts {
-        if !z.is_null() {
-            if let Some(arr) = z.array() {
-                if let Some(v) = arr.get("sort") { if let Ok(d) = bson_convert::php_to_doc(v) { fo.sort = Some(d); } }
-                if let Some(v) = arr.get("projection") { if let Ok(d) = bson_convert::php_to_doc(v) { fo.projection = Some(d); } }
-            }
-        }
+    if let Some(arr) = opts.and_then(|z| z.array()) {
+        if let Some(v) = arr.get("sort") { if let Ok(d) = bson_convert::php_to_doc(v) { fo.sort = Some(d); } }
+        if let Some(v) = arr.get("projection") { if let Ok(d) = bson_convert::php_to_doc(v) { fo.projection = Some(d); } }
     }
-    fo
+    let o = Opts::new(opts);
+    fo.skip = o.unsigned("skip")?;
+    fo.collation = o.collation()?;
+    fo.hint = o.hint()?;
+    fo.max_time = o.millis("maxTimeMS")?;
+    fo.let_vars = o.document("let")?;
+    fo.comment = o.comment()?;
+    fo.min = o.document("min")?;
+    fo.max = o.document("max")?;
+    Ok(fo)
 }
 
-fn parse_update_options(opts: Option<&Zval>) -> mongodb::options::UpdateOptions {
+fn parse_update_options(opts: Option<&Zval>) -> PhpResult<mongodb::options::UpdateOptions> {
     let mut uo = mongodb::options::UpdateOptions::default();
-    if let Some(z) = opts {
-        if !z.is_null() {
-            if let Some(arr) = z.array() {
-                if let Some(v) = arr.get("upsert") { if let Some(b) = v.bool() { uo.upsert = Some(b); } }
-            }
-        }
+    if let Some(arr) = opts.and_then(|z| z.array()) {
+        if let Some(v) = arr.get("upsert") { if let Some(b) = v.bool() { uo.upsert = Some(b); } }
     }
-    uo
+    let o = Opts::new(opts);
+    uo.array_filters = o.documents("arrayFilters")?;
+    uo.collation = o.collation()?;
+    uo.hint = o.hint()?;
+    uo.let_vars = o.document("let")?;
+    uo.comment = o.comment()?;
+    Ok(uo)
 }
 
-fn parse_replace_options(opts: Option<&Zval>) -> mongodb::options::ReplaceOptions {
+fn parse_replace_options(opts: Option<&Zval>) -> PhpResult<mongodb::options::ReplaceOptions> {
     let mut ro = mongodb::options::ReplaceOptions::default();
-    if let Some(z) = opts {
-        if !z.is_null() {
-            if let Some(arr) = z.array() {
-                if let Some(v) = arr.get("upsert") { if let Some(b) = v.bool() { ro.upsert = Some(b); } }
-            }
-        }
+    if let Some(arr) = opts.and_then(|z| z.array()) {
+        if let Some(v) = arr.get("upsert") { if let Some(b) = v.bool() { ro.upsert = Some(b); } }
     }
-    ro
+    let o = Opts::new(opts);
+    ro.collation = o.collation()?;
+    ro.hint = o.hint()?;
+    ro.let_vars = o.document("let")?;
+    ro.comment = o.comment()?;
+    Ok(ro)
 }
 
-fn parse_find_one_and_update_options(opts: Option<&Zval>) -> mongodb::options::FindOneAndUpdateOptions {
+fn parse_delete_options(opts: Option<&Zval>) -> PhpResult<mongodb::options::DeleteOptions> {
+    let mut d = mongodb::options::DeleteOptions::default();
+    let o = Opts::new(opts);
+    d.collation = o.collation()?;
+    d.hint = o.hint()?;
+    d.let_vars = o.document("let")?;
+    d.comment = o.comment()?;
+    Ok(d)
+}
+
+fn parse_count_options(opts: Option<&Zval>) -> PhpResult<mongodb::options::CountOptions> {
+    let mut c = mongodb::options::CountOptions::default();
+    let o = Opts::new(opts);
+    // limit 0 means no limit for the official library; the server refuses it.
+    c.limit = o.unsigned("limit")?.filter(|n| *n > 0);
+    c.skip = o.unsigned("skip")?;
+    c.collation = o.collation()?;
+    c.hint = o.hint()?;
+    c.max_time = o.millis("maxTimeMS")?;
+    c.comment = o.comment()?;
+    Ok(c)
+}
+
+fn parse_distinct_options(opts: Option<&Zval>) -> PhpResult<mongodb::options::DistinctOptions> {
+    let mut d = mongodb::options::DistinctOptions::default();
+    let o = Opts::new(opts);
+    d.collation = o.collation()?;
+    d.max_time = o.millis("maxTimeMS")?;
+    d.comment = o.comment()?;
+    Ok(d)
+}
+
+fn parse_aggregate_options(opts: Option<&Zval>) -> PhpResult<mongodb::options::AggregateOptions> {
+    let mut a = mongodb::options::AggregateOptions::default();
+    let o = Opts::new(opts);
+    a.allow_disk_use = o.flag("allowDiskUse")?;
+    a.bypass_document_validation = o.flag("bypassDocumentValidation")?;
+    a.collation = o.collation()?;
+    a.hint = o.hint()?;
+    a.max_time = o.millis("maxTimeMS")?;
+    a.let_vars = o.document("let")?;
+    a.comment = o.comment()?;
+    Ok(a)
+}
+
+/// FindOneAndUpdate::RETURN_DOCUMENT_AFTER is 2.
+fn return_document(opts: Option<&Zval>) -> Option<mongodb::options::ReturnDocument> {
+    let n = opts.and_then(|z| z.array())?.get("returnDocument")?.long()?;
+    (n == 2).then_some(mongodb::options::ReturnDocument::After)
+}
+
+fn parse_find_one_and_update_options(opts: Option<&Zval>) -> PhpResult<mongodb::options::FindOneAndUpdateOptions> {
     let mut fo = mongodb::options::FindOneAndUpdateOptions::default();
-    if let Some(z) = opts {
-        if !z.is_null() {
-            if let Some(arr) = z.array() {
-                if let Some(v) = arr.get("returnDocument") {
-                    if let Some(n) = v.long() {
-                        if n == 2 { fo.return_document = Some(mongodb::options::ReturnDocument::After); }
-                    }
-                }
-                if let Some(v) = arr.get("projection") { if let Ok(d) = bson_convert::php_to_doc(v) { fo.projection = Some(d); } }
-                if let Some(v) = arr.get("upsert") { if let Some(b) = v.bool() { fo.upsert = Some(b); } }
-            }
-        }
+    if let Some(arr) = opts.and_then(|z| z.array()) {
+        if let Some(v) = arr.get("projection") { if let Ok(d) = bson_convert::php_to_doc(v) { fo.projection = Some(d); } }
+        if let Some(v) = arr.get("upsert") { if let Some(b) = v.bool() { fo.upsert = Some(b); } }
     }
-    fo
+    fo.return_document = return_document(opts);
+    let o = Opts::new(opts);
+    fo.sort = o.document("sort")?;
+    fo.array_filters = o.documents("arrayFilters")?;
+    fo.collation = o.collation()?;
+    fo.hint = o.hint()?;
+    fo.max_time = o.millis("maxTimeMS")?;
+    fo.let_vars = o.document("let")?;
+    fo.comment = o.comment()?;
+    Ok(fo)
 }
 
-fn parse_find_one_and_replace_options(opts: Option<&Zval>) -> mongodb::options::FindOneAndReplaceOptions {
+fn parse_find_one_and_replace_options(opts: Option<&Zval>) -> PhpResult<mongodb::options::FindOneAndReplaceOptions> {
     let mut fo = mongodb::options::FindOneAndReplaceOptions::default();
-    if let Some(z) = opts {
-        if !z.is_null() {
-            if let Some(arr) = z.array() {
-                if let Some(v) = arr.get("returnDocument") {
-                    if let Some(n) = v.long() {
-                        if n == 2 { fo.return_document = Some(mongodb::options::ReturnDocument::After); }
-                    }
-                }
-                if let Some(v) = arr.get("upsert") { if let Some(b) = v.bool() { fo.upsert = Some(b); } }
-            }
-        }
+    if let Some(arr) = opts.and_then(|z| z.array()) {
+        if let Some(v) = arr.get("upsert") { if let Some(b) = v.bool() { fo.upsert = Some(b); } }
     }
-    fo
+    fo.return_document = return_document(opts);
+    let o = Opts::new(opts);
+    fo.sort = o.document("sort")?;
+    fo.projection = o.document("projection")?;
+    fo.collation = o.collation()?;
+    fo.hint = o.hint()?;
+    fo.max_time = o.millis("maxTimeMS")?;
+    fo.let_vars = o.document("let")?;
+    fo.comment = o.comment()?;
+    Ok(fo)
+}
+
+fn parse_find_one_and_delete_options(opts: Option<&Zval>) -> PhpResult<mongodb::options::FindOneAndDeleteOptions> {
+    let mut fo = mongodb::options::FindOneAndDeleteOptions::default();
+    let o = Opts::new(opts);
+    fo.sort = o.document("sort")?;
+    fo.projection = o.document("projection")?;
+    fo.collation = o.collation()?;
+    fo.hint = o.hint()?;
+    fo.max_time = o.millis("maxTimeMS")?;
+    fo.let_vars = o.document("let")?;
+    fo.comment = o.comment()?;
+    Ok(fo)
 }
 
 
@@ -446,7 +528,7 @@ pub fn zealphp_mongodb_find_one(
 ) -> PhpResult<Zval> {
     let client = pool::get_client(pool_id as u64).map_err(|e| PhpException::default(e))?;
     let filter_doc = bson_convert::php_to_doc(filter).map_err(|e| PhpException::default(e))?;
-    let fo = parse_find_one_options(opts);
+    let fo = parse_find_one_options(opts)?;
     let result = match parse_session(opts)? {
         Some(sess) => ops_session::find_one(&client, db, col, filter_doc, fo, sess),
         None => ops::find_one_with_options(&client, db, col, filter_doc, fo),
@@ -472,7 +554,7 @@ pub fn zealphp_mongodb_find(
 ) -> PhpResult<i64> {
     let client = pool::get_client(pool_id as u64).map_err(|e| PhpException::default(e))?;
     let filter_doc = bson_convert::php_to_doc(filter).map_err(|e| PhpException::default(e))?;
-    let fo = parse_find_options(opts);
+    let fo = parse_find_options(opts)?;
     let mongo_cursor = ops::find_with_options(&client, db, col, filter_doc, fo)
         .map_err(|e| PhpException::default(e))?;
     let cursor_id = cursor::store_cursor(mongo_cursor);
@@ -520,7 +602,7 @@ pub fn zealphp_mongodb_update_one(
     let client = pool::get_client(pool_id as u64).map_err(|e| PhpException::default(e))?;
     let filter_doc = bson_convert::php_to_doc(filter).map_err(|e| PhpException::default(e))?;
     let update_doc = bson_convert::php_to_doc(update).map_err(|e| PhpException::default(e))?;
-    let uo = parse_update_options(opts);
+    let uo = parse_update_options(opts)?;
     let result = match parse_session(opts)? {
         Some(sess) => ops_session::update_one(&client, db, col, filter_doc, update_doc, uo, sess),
         None => ops::update_one_with_options(&client, db, col, filter_doc, update_doc, uo),
@@ -541,7 +623,7 @@ pub fn zealphp_mongodb_update_many(
     let client = pool::get_client(pool_id as u64).map_err(|e| PhpException::default(e))?;
     let filter_doc = bson_convert::php_to_doc(filter).map_err(|e| PhpException::default(e))?;
     let update_doc = bson_convert::php_to_doc(update).map_err(|e| PhpException::default(e))?;
-    let uo = parse_update_options(opts);
+    let uo = parse_update_options(opts)?;
     let result = match parse_session(opts)? {
         Some(sess) => ops_session::update_many(&client, db, col, filter_doc, update_doc, uo, sess),
         None => ops::update_many_with_options(&client, db, col, filter_doc, update_doc, uo),
@@ -560,9 +642,10 @@ pub fn zealphp_mongodb_delete_one(
 ) -> PhpResult<Zval> {
     let client = pool::get_client(pool_id as u64).map_err(|e| PhpException::default(e))?;
     let filter_doc = bson_convert::php_to_doc(filter).map_err(|e| PhpException::default(e))?;
+    let options = parse_delete_options(opts)?;
     let result = match parse_session(opts)? {
-        Some(sess) => ops_session::delete_one(&client, db, col, filter_doc, sess),
-        None => ops::delete_one(&client, db, col, filter_doc),
+        Some(sess) => ops_session::delete_one(&client, db, col, filter_doc, options, sess),
+        None => ops::delete_one(&client, db, col, filter_doc, options),
     }
     .map_err(|e| PhpException::default(e))?;
     Ok(delete_result_to_zval(&result))
@@ -578,9 +661,10 @@ pub fn zealphp_mongodb_delete_many(
 ) -> PhpResult<Zval> {
     let client = pool::get_client(pool_id as u64).map_err(|e| PhpException::default(e))?;
     let filter_doc = bson_convert::php_to_doc(filter).map_err(|e| PhpException::default(e))?;
+    let options = parse_delete_options(opts)?;
     let result = match parse_session(opts)? {
-        Some(sess) => ops_session::delete_many(&client, db, col, filter_doc, sess),
-        None => ops::delete_many(&client, db, col, filter_doc),
+        Some(sess) => ops_session::delete_many(&client, db, col, filter_doc, options, sess),
+        None => ops::delete_many(&client, db, col, filter_doc, options),
     }
     .map_err(|e| PhpException::default(e))?;
     Ok(delete_result_to_zval(&result))
@@ -598,7 +682,7 @@ pub fn zealphp_mongodb_replace_one(
     let client = pool::get_client(pool_id as u64).map_err(|e| PhpException::default(e))?;
     let filter_doc = bson_convert::php_to_doc(filter).map_err(|e| PhpException::default(e))?;
     let replacement_doc = bson_convert::php_to_doc(replacement).map_err(|e| PhpException::default(e))?;
-    let ro = parse_replace_options(opts);
+    let ro = parse_replace_options(opts)?;
     let result = match parse_session(opts)? {
         Some(sess) => ops_session::replace_one(&client, db, col, filter_doc, replacement_doc, ro, sess),
         None => ops::replace_one_with_options(&client, db, col, filter_doc, replacement_doc, ro),
@@ -617,9 +701,10 @@ pub fn zealphp_mongodb_count_documents(
 ) -> PhpResult<i64> {
     let client = pool::get_client(pool_id as u64).map_err(|e| PhpException::default(e))?;
     let filter_doc = bson_convert::php_to_doc(filter).map_err(|e| PhpException::default(e))?;
+    let options = parse_count_options(opts)?;
     let count = match parse_session(opts)? {
-        Some(sess) => ops_session::count_documents(&client, db, col, filter_doc, sess),
-        None => ops::count_documents(&client, db, col, filter_doc),
+        Some(sess) => ops_session::count_documents(&client, db, col, filter_doc, options, sess),
+        None => ops::count_documents(&client, db, col, filter_doc, options),
     }
     .map_err(|e| PhpException::default(e))?;
     Ok(count as i64)
@@ -631,12 +716,12 @@ pub fn zealphp_mongodb_aggregate(
     db: &str,
     col: &str,
     pipeline: &Zval,
-    _opts: Option<&Zval>,
+    opts: Option<&Zval>,
 ) -> PhpResult<i64> {
     let client = pool::get_client(pool_id as u64).map_err(|e| PhpException::default(e))?;
     let pipeline_docs =
         bson_convert::php_to_pipeline(pipeline).map_err(|e| PhpException::default(e))?;
-    let mongo_cursor = ops::aggregate(&client, db, col, pipeline_docs)
+    let mongo_cursor = ops::aggregate(&client, db, col, pipeline_docs, parse_aggregate_options(opts)?)
         .map_err(|e| PhpException::default(e))?;
     let cursor_id = cursor::store_doc_cursor(mongo_cursor);
     Ok(cursor_id as i64)
@@ -653,9 +738,10 @@ pub fn zealphp_mongodb_distinct(
 ) -> PhpResult<Zval> {
     let client = pool::get_client(pool_id as u64).map_err(|e| PhpException::default(e))?;
     let filter_doc = bson_convert::php_to_doc(filter).map_err(|e| PhpException::default(e))?;
+    let options = parse_distinct_options(opts)?;
     let values = match parse_session(opts)? {
-        Some(sess) => ops_session::distinct(&client, db, col, field_name, filter_doc, sess),
-        None => ops::distinct(&client, db, col, field_name, filter_doc),
+        Some(sess) => ops_session::distinct(&client, db, col, field_name, filter_doc, options, sess),
+        None => ops::distinct(&client, db, col, field_name, filter_doc, options),
     }
     .map_err(|e| PhpException::default(e))?;
 
@@ -680,7 +766,7 @@ pub fn zealphp_mongodb_find_one_and_update(
     let client = pool::get_client(pool_id as u64).map_err(|e| PhpException::default(e))?;
     let filter_doc = bson_convert::php_to_doc(filter).map_err(|e| PhpException::default(e))?;
     let update_doc = bson_convert::php_to_doc(update).map_err(|e| PhpException::default(e))?;
-    let fo = parse_find_one_and_update_options(opts);
+    let fo = parse_find_one_and_update_options(opts)?;
     let result = match parse_session(opts)? {
         Some(sess) => ops_session::find_one_and_update(&client, db, col, filter_doc, update_doc, fo, sess),
         None => ops::find_one_and_update_with_options(&client, db, col, filter_doc, update_doc, fo),
@@ -706,9 +792,10 @@ pub fn zealphp_mongodb_find_one_and_delete(
 ) -> PhpResult<Zval> {
     let client = pool::get_client(pool_id as u64).map_err(|e| PhpException::default(e))?;
     let filter_doc = bson_convert::php_to_doc(filter).map_err(|e| PhpException::default(e))?;
+    let options = parse_find_one_and_delete_options(opts)?;
     let result = match parse_session(opts)? {
-        Some(sess) => ops_session::find_one_and_delete(&client, db, col, filter_doc, sess),
-        None => ops::find_one_and_delete(&client, db, col, filter_doc),
+        Some(sess) => ops_session::find_one_and_delete(&client, db, col, filter_doc, options, sess),
+        None => ops::find_one_and_delete(&client, db, col, filter_doc, options),
     }
     .map_err(|e| PhpException::default(e))?;
     match result {
@@ -733,7 +820,7 @@ pub fn zealphp_mongodb_find_one_and_replace(
     let client = pool::get_client(pool_id as u64).map_err(|e| PhpException::default(e))?;
     let filter_doc = bson_convert::php_to_doc(filter).map_err(|e| PhpException::default(e))?;
     let replacement_doc = bson_convert::php_to_doc(replacement).map_err(|e| PhpException::default(e))?;
-    let fo = parse_find_one_and_replace_options(opts);
+    let fo = parse_find_one_and_replace_options(opts)?;
     let result = match parse_session(opts)? {
         Some(sess) => ops_session::find_one_and_replace(&client, db, col, filter_doc, replacement_doc, fo, sess),
         None => ops::find_one_and_replace_with_options(&client, db, col, filter_doc, replacement_doc, fo),
@@ -800,7 +887,7 @@ pub fn zealphp_mongodb_find_all(
 ) -> PhpResult<Zval> {
     let client = pool::get_client(pool_id as u64).map_err(|e| PhpException::default(e))?;
     let filter_doc = bson_convert::php_to_doc(filter).map_err(|e| PhpException::default(e))?;
-    let fo = parse_find_options(opts);
+    let fo = parse_find_options(opts)?;
 
     let docs: Vec<bson::raw::RawDocumentBuf> = match parse_session(opts)? {
         Some(sess) => ops_session::find_all(&client, db, col, filter_doc, fo, sess),
@@ -836,13 +923,14 @@ pub fn zealphp_mongodb_aggregate_all(
     let pipeline_docs =
         bson_convert::php_to_pipeline(pipeline).map_err(|e| PhpException::default(e))?;
 
+    let options = parse_aggregate_options(opts)?;
     let docs: Vec<bson::Document> = match parse_session(opts)? {
-        Some(sess) => ops_session::aggregate_all(&client, db, col, pipeline_docs, sess),
+        Some(sess) => ops_session::aggregate_all(&client, db, col, pipeline_docs, options, sess),
         None => {
             let collection = client.database(db).collection::<bson::Document>(col);
             coroutine::run_sync(async move {
                 use futures::TryStreamExt;
-                let cursor = collection.aggregate(pipeline_docs).await?;
+                let cursor = collection.aggregate(pipeline_docs).with_options(options).await?;
                 cursor.try_collect().await
             })
         }
@@ -1013,7 +1101,7 @@ pub fn zealphp_mongodb_find_cursor_async(
 ) -> PhpResult<Zval> {
     let client = pool::get_async_client(pool_id as u64).map_err(|e| PhpException::default(e))?;
     let filter_doc = bson_convert::php_to_doc(filter).map_err(|e| PhpException::default(e))?;
-    let find_opts = parse_find_options(opts);
+    let find_opts = parse_find_options(opts)?;
 
     let task_id = async_store::new_task_id();
     let efd = coroutine::create_eventfd();
