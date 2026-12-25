@@ -2,6 +2,7 @@ use tokio::runtime::Runtime;
 use std::sync::Once;
 
 use crate::async_store;
+use crate::errors;
 
 static mut SYNC_RUNTIME_PTR: *const Runtime = std::ptr::null();
 static mut ASYNC_RUNTIME_PTR: *const Runtime = std::ptr::null();
@@ -66,9 +67,10 @@ pub fn run_sync<F, T, E>(future: F) -> Result<T, String>
 where
     F: std::future::Future<Output = Result<T, E>> + Send + 'static,
     T: Send + 'static,
-    E: std::fmt::Display + Send + 'static,
+    E: errors::Report + Send + 'static,
 {
-    runtime().block_on(future).map_err(|e| e.to_string())
+    errors::clear();
+    runtime().block_on(future).map_err(errors::remember)
 }
 
 pub fn create_eventfd() -> i32 {

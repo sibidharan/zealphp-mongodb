@@ -562,44 +562,7 @@ namespace MongoDB\Driver {
     }
 
     if (! class_exists('MongoDB\Driver\WriteResult', false)) {
-        class WriteResult
-        {
-            private int $insertedCount;
-            private int $matchedCount;
-            private int $modifiedCount;
-            private int $deletedCount;
-            private int $upsertedCount;
-            private ?WriteConcernError $writeConcernError;
-            /** @var WriteError[] */
-            private array $writeErrors;
-
-            public function __construct(
-                int $insertedCount = 0,
-                int $matchedCount = 0,
-                int $modifiedCount = 0,
-                int $deletedCount = 0,
-                int $upsertedCount = 0,
-                ?WriteConcernError $writeConcernError = null,
-                array $writeErrors = [],
-            ) {
-                $this->insertedCount = $insertedCount;
-                $this->matchedCount = $matchedCount;
-                $this->modifiedCount = $modifiedCount;
-                $this->deletedCount = $deletedCount;
-                $this->upsertedCount = $upsertedCount;
-                $this->writeConcernError = $writeConcernError;
-                $this->writeErrors = $writeErrors;
-            }
-
-            public function getInsertedCount(): int { return $this->insertedCount; }
-            public function getMatchedCount(): int { return $this->matchedCount; }
-            public function getModifiedCount(): int { return $this->modifiedCount; }
-            public function getDeletedCount(): int { return $this->deletedCount; }
-            public function getUpsertedCount(): int { return $this->upsertedCount; }
-            public function getWriteConcernError(): ?WriteConcernError { return $this->writeConcernError; }
-            /** @return WriteError[] */
-            public function getWriteErrors(): array { return $this->writeErrors; }
-        }
+        class_alias(\ZealPHP\MongoDB\WriteResult::class, 'MongoDB\Driver\WriteResult');
     }
 
     if (! class_exists('MongoDB\Driver\WriteConcernError', false)) {
@@ -618,18 +581,7 @@ namespace MongoDB\Driver {
     }
 
     if (! class_exists('MongoDB\Driver\WriteError', false)) {
-        class WriteError
-        {
-            public function __construct(
-                private int $index = 0,
-                private string $message = '',
-                private int $code = 0,
-            ) {}
-
-            public function getIndex(): int { return $this->index; }
-            public function getMessage(): string { return $this->message; }
-            public function getCode(): int { return $this->code; }
-        }
+        class_alias(\ZealPHP\MongoDB\WriteError::class, 'MongoDB\Driver\WriteError');
     }
 
     if (! class_exists('MongoDB\Driver\BulkWrite', false)) {
@@ -773,7 +725,15 @@ namespace MongoDB\Driver\Exception {
     }
 
     if (! class_exists('MongoDB\Driver\Exception\CommandException', false)) {
-        class CommandException extends ServerException {}
+        class CommandException extends ServerException
+        {
+            protected ?object $resultDocument = null;
+
+            public function getResultDocument(): object
+            {
+                return $this->resultDocument ?? new \stdClass();
+            }
+        }
     }
 
     if (! class_exists('MongoDB\Driver\Exception\ExecutionTimeoutException', false)) {

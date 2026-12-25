@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.3.8] - 2026-12-25
+
+### Fixed
+- **A refused operation throws the official driver's exception, with the server's code and text.** Every server error used to be a plain `\Exception` with code 0 and a debug string, so `catch (BulkWriteException $e)` with `$e->getCode() === 11000` never matched, although it does with the official extension.
+
+  | The server says | You catch (`MongoDB\Driver\Exception\…`) |
+  |---|---|
+  | a write failed: duplicate key (11000), validation (121), write concern | `BulkWriteException`, `getWriteResult()->getWriteErrors()` |
+  | a command failed, including `findOneAnd*`, `find`, `aggregate`, `Database::command()` | `CommandException`, `getResultDocument()` is the server's reply |
+  | `maxTimeMS` expired (50) | `ExecutionTimeoutException` |
+  | no server, lost connection, bad login | `ConnectionTimeoutException`, `ConnectionException`, `AuthenticationException` |
+
+  This works with and without the official extension loaded. The extension's own exception is `getPrevious()`.
+- **An upsert that creates a document says so.** `getUpsertedCount()` was always 0 and `getUpsertedId()` always null after `updateOne()`, `updateMany()` and `replaceOne()`.
+- **`bulkWrite()` counts upserts**, and has `getInsertedIds()` and `getUpsertedIds()` by operation index.
+- **`bulkWrite()` obeys `ordered: false`.** It stopped at the first failed operation and never ran the rest. Now the rest runs, then `BulkWriteException` is thrown with the counts and every failed index.
+- **`findOneAndReplace()` no longer hides the server's error** behind "Custom user error".
+
+### Upgrading
+- **Upgrade the extension and the Composer package together.** Either half alone keeps working as before; with the old library the plain exception does have the server's code.
+- Code that treats every database error alike because no class ever matched will now reach its specific `catch`. These exceptions are `\RuntimeException`s, so `catch (\RuntimeException $e)` around a database call catches them too.
+- The message is the server's own. Text that only the debug string had, such as the name `NamespaceNotFound`, is no longer in it: compare the code.
+- `bulkWrite()` still sends one request per operation.
+- With the official extension **2.x** loaded, PHP code cannot fill in `BulkWriteException::getWriteResult()`; calling it there is an error. Class, code and message are right. With 1.x, or without that extension, it works.
+- Not changed: `createIndex()` still returns `"_existing"` on a conflict (#55); sessions, change streams, GridFS and the raw `*_async` functions raise what they raised.
+
+
 ## [0.3.7] - 2026-12-25
 
 ### Fixed

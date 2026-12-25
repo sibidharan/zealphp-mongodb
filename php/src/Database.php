@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace ZealPHP\MongoDB;
 
 use Stringable;
+use ZealPHP\MongoDB\Exception\ErrorMapper;
 
 use function array_merge;
 use function zealphp_mongodb_create_collection;
@@ -50,7 +51,7 @@ class Database implements Stringable
     public function command(array|object $command, array $options = []): array
     {
         $cmd = Collection::prepareBSON((array) $command);
-        $result = zealphp_mongodb_run_command($this->poolId, $this->databaseName, $cmd);
+        $result = ErrorMapper::guard(fn () => zealphp_mongodb_run_command($this->poolId, $this->databaseName, $cmd));
 
         return (array) $result;
     }
@@ -73,21 +74,21 @@ class Database implements Stringable
 
     public function createCollection(string $collectionName, array $options = []): array
     {
-        zealphp_mongodb_create_collection($this->poolId, $this->databaseName, $collectionName);
+        ErrorMapper::guard(fn () => zealphp_mongodb_create_collection($this->poolId, $this->databaseName, $collectionName));
 
         return ['ok' => 1];
     }
 
     public function dropCollection(string $collectionName, array $options = []): array
     {
-        zealphp_mongodb_drop_collection($this->poolId, $this->databaseName, $collectionName);
+        ErrorMapper::guard(fn () => zealphp_mongodb_drop_collection($this->poolId, $this->databaseName, $collectionName));
 
         return ['ok' => 1];
     }
 
     public function drop(array $options = []): array
     {
-        zealphp_mongodb_drop_database($this->poolId, $this->databaseName);
+        ErrorMapper::guard(fn () => zealphp_mongodb_drop_database($this->poolId, $this->databaseName));
 
         return ['ok' => 1];
     }
@@ -102,7 +103,7 @@ class Database implements Stringable
 
     public function listCollectionNames(array $options = []): array
     {
-        return zealphp_mongodb_list_collection_names($this->poolId, $this->databaseName);
+        return ErrorMapper::guard(fn () => zealphp_mongodb_list_collection_names($this->poolId, $this->databaseName));
     }
 
     public function modifyCollection(string $collectionName, array $collectionOptions, array $options = []): array

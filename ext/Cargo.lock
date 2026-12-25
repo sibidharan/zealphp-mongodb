@@ -2790,7 +2790,7 @@ dependencies = [
 
 [[package]]
 name = "zealphp-mongodb-ext"
-version = "0.3.7"
+version = "0.3.8"
 dependencies = [
  "base64",
  "bson",
